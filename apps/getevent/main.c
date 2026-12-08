@@ -23,11 +23,12 @@
 #include "bacnet/apdu.h"
 #include "bacnet/whois.h"
 #include "bacnet/getevent.h"
-/* some demo stuff needed */
+/* basic modules */
 #include "bacnet/basic/binding/address.h"
 #include "bacnet/basic/object/device.h"
 #include "bacnet/basic/services.h"
 #include "bacnet/basic/sys/filename.h"
+#include "bacnet/version.h"
 #include "bacnet/basic/tsm/tsm.h"
 #include "bacnet/datalink/datalink.h"
 #include "bacnet/datalink/dlenv.h"
@@ -111,14 +112,10 @@ static void My_Get_Event_Ack_Handler(
     BACNET_CONFIRMED_SERVICE_ACK_DATA *service_data)
 {
     int len = 0;
-    int i;
-    BACNET_GET_EVENT_INFORMATION_DATA data[MAX_OBJ_IDS_IN_GE_ACK];
+    BACNET_GET_EVENT_INFORMATION_DATA data[MAX_OBJ_IDS_IN_GE_ACK] = { 0 };
 
     (void)src;
-    for (i = 0; i < MAX_OBJ_IDS_IN_GE_ACK - 1; i++) {
-        data[i].next = &data[i + 1];
-    }
-
+    getevent_information_link_array(&data[0], ARRAY_SIZE(data));
     printf(
         "Recieved Ack. Saved invoke ID was %i, service returned %i\n",
         Request_Invoke_ID, service_data->invoke_id);
@@ -182,6 +179,7 @@ static int print_help(const char *exe_name)
 
 int main(int argc, char *argv[])
 {
+    const char *filename;
     BACNET_ADDRESS src = { 0 }; /* address where message came from */
     uint16_t pdu_len = 0;
     unsigned timeout = 100; /* milliseconds */
@@ -191,6 +189,17 @@ int main(int argc, char *argv[])
     time_t current_seconds = 0;
     time_t timeout_seconds = 0;
     bool found = false;
+
+    filename = filename_remove_path(argv[0]);
+    if ((argc > 1) && (strcmp(argv[1], "--version") == 0)) {
+        printf("%s %s\n", filename, BACNET_VERSION_TEXT);
+        printf("Copyright (C) 2015 by Steve Karg.\n"
+               "This is free software; see the source for copying "
+               "conditions.\n"
+               "There is NO warranty; not even for MERCHANTABILITY or\n"
+               "FITNESS FOR A PARTICULAR PURPOSE.\n");
+        return 0;
+    }
 
     LastReceivedObjectIdentifier.instance = 0;
     LastReceivedObjectIdentifier.type = 0;

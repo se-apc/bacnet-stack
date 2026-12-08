@@ -24,8 +24,13 @@ BACNET_STACK_EXPORT
 void dlenv_init(void);
 
 BACNET_STACK_EXPORT
-void bip_dl_debug_enable(void);
+void dlenv_debug_disable(void);
 
+BACNET_STACK_EXPORT
+void dlenv_debug_enable(void);
+
+BACNET_STACK_EXPORT
+void bip_dl_debug_enable(void);
 BACNET_STACK_EXPORT
 void bip_dl_debug_disable(void);
 

@@ -19,6 +19,10 @@
 /* BACnet Stack API */
 #include "bacnet/bacstr.h"
 
+#ifndef BACNET_USE_OCTETSTRING /* Do we need any octet strings? */
+#define BACNET_USE_OCTETSTRING 1
+#endif
+
 #ifndef BACNET_STRING_UTF8_VALIDATION
 #define BACNET_STRING_UTF8_VALIDATION 1
 #endif
@@ -284,25 +288,32 @@ bool bitstring_same(
     int i; /* loop counter */
     int bytes_used = 0;
     uint8_t compare_mask = 0;
+    unsigned partial_bits = 0;
 
     if (bitstring1 && bitstring2) {
         bytes_used = (int)(bitstring1->bits_used / 8);
         if ((bitstring1->bits_used == bitstring2->bits_used) &&
-            (bytes_used <= MAX_BITSTRING_BYTES)) {
+            (bitstring1->bits_used <= bitstring_bits_capacity(bitstring1))) {
             /* compare fully used bytes */
             for (i = 0; i < bytes_used; i++) {
                 if (bitstring1->value[i] != bitstring2->value[i]) {
                     return false;
                 }
             }
-            /* compare only the relevant bits of last partly used byte */
-            compare_mask = 0xFF >> (8 - (bitstring1->bits_used % 8));
-            if ((bitstring1->value[bytes_used] & compare_mask) !=
-                (bitstring2->value[bytes_used] & compare_mask)) {
-                return false;
-            } else {
-                return true;
+            /* compare only the relevant bits of last partly used byte,
+               if any - bits_used may be an exact multiple of 8, in
+               which case there is no partial byte to compare, and
+               bytes_used may equal MAX_BITSTRING_BYTES, in which case
+               value[bytes_used] would be out of bounds */
+            partial_bits = bitstring1->bits_used % 8;
+            if (partial_bits > 0) {
+                compare_mask = (uint8_t)(0xFF >> (8 - partial_bits));
+                if ((bitstring1->value[bytes_used] & compare_mask) !=
+                    (bitstring2->value[bytes_used] & compare_mask)) {
+                    return false;
+                }
             }
+            return true;
         }
     }
 
@@ -499,6 +510,35 @@ bool characterstring_ansi_copy(
 }
 
 /**
+ * @brief Copy a BACnetCharacterString into a buffer with null padding
+ * @param dest  Pointer to the destination buffer.
+ * @param dest_max_len  Size of the destination buffer.
+ * @param src  Pointer to the source BACnetCharacterString.
+ * @return Length of the copied BACnetCharacterString, or 0 if the string
+ *  exceeds the destination buffer size.
+ */
+size_t characterstring_copy_value(
+    char *dest, size_t dest_max_len, const BACNET_CHARACTER_STRING *src)
+{
+    size_t i = 0, length = 0;
+
+    if (dest && src) {
+        if (src->length < dest_max_len) {
+            length = src->length;
+            for (i = 0; i < dest_max_len; i++) {
+                if (i < src->length) {
+                    dest[i] = src->value[i];
+                } else {
+                    dest[i] = 0;
+                }
+            }
+        }
+    }
+
+    return length;
+}
+
+/**
  * Returns true if the character encoding and string
  * contents are the same.
  *
@@ -548,31 +588,30 @@ bool characterstring_same(
  * @return true if the character encoding and string contents are the same
  */
 bool characterstring_ansi_same(
-    const BACNET_CHARACTER_STRING *dest, const char *src)
+    const BACNET_CHARACTER_STRING *src1, const char *src2)
 {
     size_t i; /* counter */
     bool same_status = false;
 
-    if (src && dest) {
-        if ((dest->encoding == CHARACTER_ANSI_X34) &&
-            (dest->length == strlen(src)) &&
-            (dest->length <= MAX_CHARACTER_STRING_BYTES)) {
+    if (src1 && src2) {
+        if ((src1->encoding == CHARACTER_ANSI_X34) &&
+            (src1->length == strlen(src2)) &&
+            (src1->length <= MAX_CHARACTER_STRING_BYTES)) {
             same_status = true;
-            for (i = 0; i < dest->length; i++) {
-                if (src[i] != dest->value[i]) {
+            for (i = 0; i < src1->length; i++) {
+                if (src2[i] != src1->value[i]) {
                     same_status = false;
                     break;
                 }
             }
         }
-    }
-    /* NULL matches an empty string in our world */
-    else if (src) {
-        if (strlen(src) == 0) {
+    } else if (src2) {
+        /* NULL matches an empty string in our world */
+        if (strlen(src2) == 0) {
             same_status = true;
         }
-    } else if (dest) {
-        if (dest->length == 0) {
+    } else if (src1) {
+        if (src1->length == 0) {
             same_status = true;
         }
     }
@@ -1087,7 +1126,7 @@ size_t octetstring_copy_value(
     size_t i; /* counter */
 
     if (src && dest) {
-        if (length <= src->length) {
+        if (src->length <= length) {
             for (i = 0; i < src->length; i++) {
                 dest[i] = src->value[i];
             }

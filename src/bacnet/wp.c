@@ -198,21 +198,30 @@ int wp_decode_service_request(
 
     /* check for value pointers */
     if (!apdu) {
+        if (wpdata) {
+            wpdata->error_code = ERROR_CODE_REJECT_MISSING_REQUIRED_PARAMETER;
+        }
         return BACNET_STATUS_ERROR;
+    }
+    if (wpdata) {
+        wpdata->error_code = ERROR_CODE_OTHER;
+        wpdata->array_index = BACNET_ARRAY_ALL;
+        wpdata->priority = BACNET_MAX_PRIORITY;
+        wpdata->application_data_len = 0;
     }
     /* object-identifier [0] BACnetObjectIdentifier */
     len = bacnet_object_id_context_decode(
         &apdu[apdu_len], apdu_size - apdu_len, 0, &type, &instance);
     if (len > 0) {
-        if (instance > BACNET_MAX_INSTANCE) {
-            return BACNET_STATUS_ERROR;
-        }
         apdu_len += len;
         if (wpdata) {
             wpdata->object_type = type;
             wpdata->object_instance = instance;
         }
     } else {
+        if (wpdata) {
+            wpdata->error_code = ERROR_CODE_REJECT_MISSING_REQUIRED_PARAMETER;
+        }
         return BACNET_STATUS_ERROR;
     }
     /* property-identifier [1] BACnetPropertyIdentifier */
@@ -224,6 +233,9 @@ int wp_decode_service_request(
             wpdata->object_property = (BACNET_PROPERTY_ID)property;
         }
     } else {
+        if (wpdata) {
+            wpdata->error_code = ERROR_CODE_REJECT_MISSING_REQUIRED_PARAMETER;
+        }
         return BACNET_STATUS_ERROR;
     }
     /* property-array-index [2] Unsigned OPTIONAL */
@@ -235,7 +247,7 @@ int wp_decode_service_request(
             wpdata->array_index = unsigned_value;
         }
     } else {
-        /* wrong tag - skip apdu_len increment and go to next field */
+        /* wrong tag, OPTIONAL, skip apdu_len increment and go to next field */
         if (wpdata) {
             wpdata->array_index = BACNET_ARRAY_ALL;
         }
@@ -243,20 +255,35 @@ int wp_decode_service_request(
     /* property-value [3] ABSTRACT-SYNTAX.&Type */
     if (!bacnet_is_opening_tag_number(
             &apdu[apdu_len], apdu_size - apdu_len, 3, &len)) {
+        if (wpdata) {
+            wpdata->error_code = ERROR_CODE_REJECT_INVALID_TAG;
+        }
         return BACNET_STATUS_ERROR;
     }
     /* determine the length of the data blob */
     imax = bacnet_enclosed_data_length(&apdu[apdu_len], apdu_size - apdu_len);
-    if (imax == BACNET_STATUS_ERROR) {
+    if (imax < 0) {
+        if (wpdata) {
+            wpdata->error_code = ERROR_CODE_REJECT_INVALID_TAG;
+        }
         return BACNET_STATUS_ERROR;
     }
     /* count the opening tag number length */
     apdu_len += len;
     /* copy the data from the APDU */
-    if (imax > MAX_APDU) {
-        /* not enough size in application_data to store the data chunk */
+    if (imax > (apdu_size - apdu_len)) {
+        /* not enough bytes in APDU to avoid buffer overrun */
+        if (wpdata) {
+            wpdata->error_code = ERROR_CODE_REJECT_BUFFER_OVERFLOW;
+        }
         return BACNET_STATUS_ERROR;
-    } else if (wpdata) {
+    }
+    if (wpdata) {
+        if (imax > sizeof(wpdata->application_data)) {
+            /* not enough bytes in application_data to store the data chunk */
+            wpdata->error_code = ERROR_CODE_REJECT_BUFFER_OVERFLOW;
+            return BACNET_STATUS_ERROR;
+        }
         for (i = 0; i < imax; i++) {
             wpdata->application_data[i] = apdu[apdu_len + i];
         }
@@ -266,6 +293,9 @@ int wp_decode_service_request(
     apdu_len += imax;
     if (!bacnet_is_closing_tag_number(
             &apdu[apdu_len], apdu_size - apdu_len, 3, &len)) {
+        if (wpdata) {
+            wpdata->error_code = ERROR_CODE_REJECT_INVALID_TAG;
+        }
         return BACNET_STATUS_ERROR;
     }
     /* count the closing tag number length */
@@ -286,9 +316,16 @@ int wp_decode_service_request(
                     wpdata->priority = (uint8_t)unsigned_value;
                 }
             } else {
+                if (wpdata) {
+                    wpdata->error_code =
+                        ERROR_CODE_REJECT_PARAMETER_OUT_OF_RANGE;
+                }
                 return BACNET_STATUS_ERROR;
             }
         } else {
+            if (wpdata) {
+                wpdata->error_code = ERROR_CODE_REJECT_INVALID_TAG;
+            }
             return BACNET_STATUS_ERROR;
         }
     }
@@ -500,6 +537,12 @@ bool write_property_unsigned_decode(
  *      the property shall not be changed, and the write shall
  *      be considered successful.
  *
+ * @note There was an interpretation request in April 2025 that clarifies
+ *  that the NULL bypass is only for present-value property of objects that
+ *  optionally support a priority array but don't implement it.
+ *  See 135-2024-19.2.1.1 Commandable Properties for the list of commandable
+ *  properties of specific objects.
+ *
  * @param wp_data [in] The WriteProperty data structure
  * @param member_of_object [in] Function to check if a property is a member
   of an object instance
@@ -520,25 +563,25 @@ bool write_property_relinquish_bypass(
         wp_data->application_data, wp_data->application_data_len);
     if ((len > 0) && (len == wp_data->application_data_len)) {
         /* single NULL */
-        /* check to see if this object property is commandable.
-           Does the property list contain a priority-array? */
-        if (member_of_object) {
-            has_priority_array = member_of_object(
-                wp_data->object_type, wp_data->object_instance,
-                PROP_PRIORITY_ARRAY);
-        }
-        if (has_priority_array || (wp_data->object_type == OBJECT_CHANNEL)) {
-            if (wp_data->object_property != PROP_PRESENT_VALUE) {
-                /* this property is not commandable,
+        if (property_list_commandable_member(
+                wp_data->object_type, wp_data->object_property)) {
+            if (member_of_object) {
+                /* check to see if this object property is commandable.
+                Does the property list contain a priority-array? */
+                has_priority_array = member_of_object(
+                    wp_data->object_type, wp_data->object_instance,
+                    PROP_PRIORITY_ARRAY);
+            }
+            if (has_priority_array ||
+                (wp_data->object_type == OBJECT_CHANNEL)) {
+                /* this property is commandable and shall not be bypassed */
+            } else {
+                /* this property that is optionally commandable
+                   is not commandable for this object instance,
                    so it "shall not be changed, and
                    the write shall be considered successful." */
                 bypass = true;
             }
-        } else {
-            /* this object is not commandable, so any property
-               written with a NULL "shall not be changed, and
-               the write shall be considered successful." */
-            bypass = true;
         }
     }
 

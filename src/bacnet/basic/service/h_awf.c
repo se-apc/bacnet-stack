@@ -60,6 +60,14 @@ standard.
 */
 
 #if defined(BACFILE)
+/**
+ * @brief Handler for the AtomicWriteFile service. Encodes and sends an ACK or
+ * Error response based on the provided request and service data.
+ * @param service_request The APDU portion of the request.
+ * @param service_len The length of the service_request buffer.
+ * @param src The source address to send the response to.
+ * @param service_data The confirmed service data from the request.
+ */
 void handler_atomic_write_file(
     uint8_t *service_request,
     uint16_t service_len,
@@ -70,6 +78,7 @@ void handler_atomic_write_file(
     int len = 0;
     int pdu_len = 0;
     bool error = false;
+    size_t record_count = 0;
     int bytes_sent = 0;
     BACNET_NPDU_DATA npdu_data;
     BACNET_ADDRESS my_address;
@@ -95,20 +104,33 @@ void handler_atomic_write_file(
         debug_print("AWF:Segmented Message. Sending Abort!\n");
         goto AWF_ABORT;
     }
-    len = awf_decode_service_request(service_request, service_len, &data);
-    /* bad decoding - send an abort */
+    len = awf_decode_service_request(service_request, service_len, NULL);
     if (len < 0) {
+        /* bad decoding - send an abort */
         len = abort_encode_apdu(
             &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
             ABORT_REASON_OTHER, true);
         debug_print("AWF: Bad Encoding. Sending Abort!\n");
         goto AWF_ABORT;
     }
+    len = awf_decode_service_request(service_request, service_len, &data);
+    if (len < 0) {
+        /* an input buffer capacity has been exceeded in this device */
+        len = abort_encode_apdu(
+            &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
+            ABORT_REASON_BUFFER_OVERFLOW, true);
+        debug_print("AWF: Buffer Overflow. Sending Abort!\n");
+        goto AWF_ABORT;
+    }
     if (data.object_type == OBJECT_FILE) {
         if (!bacfile_valid_instance(data.object_instance)) {
             error = true;
         } else if (data.access == FILE_STREAM_ACCESS) {
-            if (bacfile_write_stream_data(&data)) {
+            if (data.type.stream.fileStartPosition < -1) {
+                error = true;
+                error_class = ERROR_CLASS_SERVICES;
+                error_code = ERROR_CODE_INVALID_FILE_START_POSITION;
+            } else if (bacfile_write_stream_data(&data)) {
                 debug_fprintf(
                     stderr, "AWF: Stream offset %d, %d bytes\n",
                     data.type.stream.fileStartPosition,
@@ -122,7 +144,23 @@ void handler_atomic_write_file(
                 error_code = ERROR_CODE_FILE_ACCESS_DENIED;
             }
         } else if (data.access == FILE_RECORD_ACCESS) {
-            if (bacfile_write_record_data(&data)) {
+            if (data.type.record.fileStartRecord < -1) {
+                error = true;
+                error_class = ERROR_CLASS_SERVICES;
+                error_code = ERROR_CODE_INVALID_FILE_START_POSITION;
+            } else if (
+                (data.type.record.fileStartRecord == -1) &&
+                (!bacfile_record_count(data.object_instance, &record_count) ||
+                 (record_count > INT32_MAX))) {
+                /* an append must report where the data were written */
+                error = true;
+                error_class = ERROR_CLASS_OBJECT;
+                error_code = ERROR_CODE_FILE_ACCESS_DENIED;
+            } else if (bacfile_write_record_data(&data)) {
+                if (data.type.record.fileStartRecord == -1) {
+                    /* the ack has the actual start record of an append */
+                    data.type.record.fileStartRecord = (int32_t)record_count;
+                }
                 debug_fprintf(
                     stderr, "AWF: StartRecord %d, RecordCount %u\n",
                     data.type.record.fileStartRecord,

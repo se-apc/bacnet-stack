@@ -30,6 +30,7 @@ if (CMAKE_C_COMPILER_ID MATCHES "Clang" OR CMAKE_C_COMPILER_ID MATCHES "GNU")
     # since they are common in embedded
     add_compile_options(-Wno-sign-conversion -Wno-conversion)
     add_compile_options(-Wno-sign-compare)
+    add_compile_options(-Wno-implicit-fallthrough)
 
     # Just noise from clang
     if (CMAKE_C_COMPILER_ID MATCHES "Clang" OR CMAKE_C_COMPILER_ID MATCHES "AppleClang")
@@ -43,6 +44,7 @@ if (CMAKE_C_COMPILER_ID MATCHES "Clang" OR CMAKE_C_COMPILER_ID MATCHES "GNU")
     add_compile_options(-Wno-missing-declarations)
     add_compile_options(-Wno-unused-but-set-variable)
     add_compile_options(-Wno-write-strings)
+    add_compile_options(-Wno-implicit-fallthrough)
 
     add_link_options(-fprofile-arcs -ftest-coverage)
 endif()
@@ -73,14 +75,17 @@ list(APPEND testdirs
   bacnet/access_rule
   bacnet/alarm_ack
   bacnet/arf
+  bacnet/authentication_factor_format
   bacnet/awf
   bacnet/bacaddr
   bacnet/bacapp
+  bacnet/bacaudit
   bacnet/bacdcode
   bacnet/bacdevobjpropref
   bacnet/bacdest
   bacnet/bacerror
   bacnet/bacint
+  bacnet/baclog
   bacnet/bacpropstates
   bacnet/bacreal
   bacnet/bacstr
@@ -106,19 +111,23 @@ list(APPEND testdirs
   bacnet/property
   bacnet/ptransfer
   bacnet/rd
+  bacnet/readrange
   bacnet/reject
   bacnet/rp
   bacnet/rpm
   bacnet/secure_connect
   bacnet/specialevent
+  bacnet/timer_value
   bacnet/timestamp
   bacnet/timesync
   bacnet/weeklyschedule
+  bacnet/whoami
   bacnet/whohas
   bacnet/whois
   bacnet/wp
   bacnet/wpm
   bacnet/write_group
+  bacnet/youare
   )
 
 # bacnet/basic/*
@@ -126,6 +135,7 @@ list(APPEND testdirs
   bacnet/basic/binding/address
   bacnet/basic/bbmd
   bacnet/basic/bbmd6
+  bacnet/basic/bzll
   # basic/object
   bacnet/basic/object/acc
   bacnet/basic/object/access_credential
@@ -137,6 +147,7 @@ list(APPEND testdirs
   bacnet/basic/object/ai
   bacnet/basic/object/ao
   bacnet/basic/object/av
+  bacnet/basic/object/auditlog
   bacnet/basic/object/bacfile
   bacnet/basic/object/bi
   bacnet/basic/object/bitstring_value
@@ -151,15 +162,18 @@ list(APPEND testdirs
   bacnet/basic/object/credential_data_input
   bacnet/basic/object/csv
   bacnet/basic/object/device
+  bacnet/basic/object/gw_device
   bacnet/basic/object/iv
   bacnet/basic/object/lc
   bacnet/basic/object/lo
+  bacnet/basic/object/loop
   bacnet/basic/object/lsp
   bacnet/basic/object/lsz
   bacnet/basic/object/ms-input
   bacnet/basic/object/mso
   bacnet/basic/object/msv
   bacnet/basic/object/netport
+  bacnet/basic/object/program
   bacnet/basic/object/nc
   bacnet/basic/object/objects
   bacnet/basic/object/osv
@@ -167,9 +181,21 @@ list(APPEND testdirs
   bacnet/basic/object/schedule
   bacnet/basic/object/structured_view
   bacnet/basic/object/time_value
+  bacnet/basic/object/timer
   bacnet/basic/object/trendlog
+  # basic/program
+  bacnet/basic/program/ubasic
+  # basic/service
+  bacnet/basic/service/h_apdu
+  bacnet/basic/service/h_rpm_a
+  bacnet/basic/service/s_getevent
+  # basic/server
+  bacnet/basic/server/bacnet_device
   # basic/sys
+  bacnet/basic/sys/bramfs
+  bacnet/basic/sys/bsramfs
   bacnet/basic/sys/color_rgb
+  bacnet/basic/sys/datetime_mstimer
   bacnet/basic/sys/days
   bacnet/basic/sys/dst
   bacnet/basic/sys/lighting_command
@@ -211,6 +237,8 @@ elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
 
   list(APPEND testdirs
   ports/linux/bsc_event
+  ports/linux/dlmstp_linux
+  ports/posix/bacfile_posix
   )
 
 elseif(WIN32)
@@ -224,12 +252,14 @@ elseif(APPLE)
   message(STATUS "Added ports specific tests for APPLE")
   list(APPEND testdirs
   ports/bsd/bsc_event
+  ports/posix/bacfile_posix
   )
 endif()
 
 enable_testing()
 foreach(testdir IN ITEMS ${testdirs})
   get_filename_component(basename ${testdir} NAME)
+  set(test_fixture test_${basename}_fixture)
   add_subdirectory(${testdir})
   add_test(build_${basename}
     "${CMAKE_COMMAND}"
@@ -238,8 +268,8 @@ foreach(testdir IN ITEMS ${testdirs})
     --target test_${basename}
     )
   add_test(test_${basename} ${testdir}/test_${basename})
-  set_tests_properties(test_${basename}  PROPERTIES FIXTURES_REQUIRED test_fixture)
-  set_tests_properties(build_${basename} PROPERTIES FIXTURES_SETUP    test_fixture)
+  set_tests_properties(test_${basename}  PROPERTIES FIXTURES_REQUIRED ${test_fixture})
+  set_tests_properties(build_${basename} PROPERTIES FIXTURES_SETUP    ${test_fixture})
 endforeach()
 
 message(STATUS "BACNET: using cmake:....................\"${CMAKE_VERSION}\"")

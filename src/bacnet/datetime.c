@@ -305,6 +305,25 @@ int datetime_compare_date(const BACNET_DATE *date1, const BACNET_DATE *date2)
 }
 
 /**
+ * @brief Determine if date1 is the same as date2
+ * @param date1 - Pointer to a BACNET_DATE structure
+ * @param date2 - Pointer to a BACNET_DATE structure
+ * @return true if same, false if different
+ */
+bool datetime_date_same(const BACNET_DATE *date1, const BACNET_DATE *date2)
+{
+    bool status = false;
+    int diff = 0;
+
+    diff = datetime_compare_date(date1, date2);
+    if (diff == 0) {
+        status = true;
+    }
+
+    return status;
+}
+
+/**
  * If the time1 is the same as time2, return is 0.
  * If time1 is after time2, returns positive.
  * if time1 is before time2, returns negative.
@@ -335,6 +354,25 @@ int datetime_compare_time(const BACNET_TIME *time1, const BACNET_TIME *time2)
 }
 
 /**
+ * @brief Determine if time1 is the same as time2
+ * @param time1 - Pointer to a BACNET_TIME structure
+ * @param time2 - Pointer to a BACNET_TIME structure
+ * @return true if same, false if different
+ */
+bool datetime_time_same(const BACNET_TIME *time1, const BACNET_TIME *time2)
+{
+    bool status = false;
+    int diff = 0;
+
+    diff = datetime_compare_time(time1, time2);
+    if (diff == 0) {
+        status = true;
+    }
+
+    return status;
+}
+
+/**
  * If the datetime1 is the same datetime2, return is 0.
  * If datetime1 is after datetime2, returns positive.
  * if datetime1 is before datetime2, returns negative.
@@ -355,6 +393,26 @@ int datetime_compare(
     }
 
     return diff;
+}
+
+/**
+ * @brief Determine if the datetime1 is the same as datetime2
+ * @param datetime1 - Pointer to a BACNET_DATE_TIME structure
+ * @param datetime2 - Pointer to a BACNET_DATE_TIME structure
+ * @return true if same, false if different
+ */
+bool datetime_same(
+    const BACNET_DATE_TIME *datetime1, const BACNET_DATE_TIME *datetime2)
+{
+    bool status = false;
+    int diff = 0;
+
+    diff = datetime_compare(datetime1, datetime2);
+    if (diff == 0) {
+        status = true;
+    }
+
+    return status;
 }
 
 int datetime_wildcard_compare_date(
@@ -613,13 +671,12 @@ void datetime_add_minutes(BACNET_DATE_TIME *bdatetime, int32_t minutes)
     uint32_t bdatetime_days = 0;
     int32_t days = 0;
 
-    /* convert bdatetime to seconds and days */
+    /* convert bdatetime to minutes and days */
     bdatetime_minutes =
         datetime_hms_to_seconds_since_midnight(
             bdatetime->time.hour, bdatetime->time.min, bdatetime->time.sec) /
         60;
     bdatetime_days = datetime_days_since_epoch(&bdatetime->date);
-
     /* more minutes than in a day? */
     days = minutes / (24 * 60);
     bdatetime_days += days;
@@ -645,12 +702,84 @@ void datetime_add_minutes(BACNET_DATE_TIME *bdatetime, int32_t minutes)
         bdatetime_days += days;
         bdatetime_minutes -= (days * 24 * 60);
     }
-
-    /* convert bdatetime from seconds and days */
+    /* convert bdatetime from minutes and days */
     datetime_hms_from_seconds_since_midnight(
         bdatetime_minutes * 60, &bdatetime->time.hour, &bdatetime->time.min,
         NULL);
     datetime_days_since_epoch_into_date(bdatetime_days, &bdatetime->date);
+}
+
+/**
+ * @brief Add or subtract seconds to a BACnet DateTime structure
+ * @param bdatetime [in] the starting date and time
+ * @param seconds [in] number of seconds to add or subtract from the time
+ */
+void datetime_add_seconds(BACNET_DATE_TIME *bdatetime, int32_t seconds)
+{
+    uint32_t bdatetime_seconds = 0;
+    uint32_t bdatetime_days = 0;
+    int32_t days = 0;
+
+    /* convert bdatetime to seconds and days */
+    bdatetime_seconds = datetime_hms_to_seconds_since_midnight(
+        bdatetime->time.hour, bdatetime->time.min, bdatetime->time.sec);
+    bdatetime_days = datetime_days_since_epoch(&bdatetime->date);
+    /* more minutes than in a day? */
+    days = seconds / (24L * 60L * 60L);
+    bdatetime_days += days;
+    seconds -= (days * 24L * 60L * 60L);
+    /* less seconds - previous day? */
+    if (seconds < 0) {
+        /* convert to positive for easier math */
+        seconds *= -1L;
+        if ((uint32_t)seconds > bdatetime_seconds) {
+            /* previous day */
+            bdatetime_days -= 1L;
+            bdatetime_seconds += ((24L * 60L * 60L) - seconds);
+        } else {
+            bdatetime_seconds -= seconds;
+            days = bdatetime_seconds / (24L * 60L * 60L);
+            bdatetime_days += days;
+            bdatetime_seconds -= (days * 24L * 60L * 60L);
+        }
+    } else {
+        /* more days than current datetime? */
+        bdatetime_seconds += seconds;
+        days = bdatetime_seconds / (24L * 60L * 60L);
+        bdatetime_days += days;
+        bdatetime_seconds -= (days * 24L * 60L * 60L);
+    }
+    /* convert bdatetime from seconds and days */
+    datetime_hms_from_seconds_since_midnight(
+        bdatetime_seconds, &bdatetime->time.hour, &bdatetime->time.min,
+        &bdatetime->time.sec);
+    datetime_days_since_epoch_into_date(bdatetime_days, &bdatetime->date);
+}
+
+/**
+ * @brief Add milliseconds to a BACnet DateTime structure
+ * @param bdatetime [in] the starting date and time
+ * @param milliseconds [in] number of milliseconds to add to the date and time
+ */
+void datetime_add_milliseconds(
+    BACNET_DATE_TIME *bdatetime, int32_t milliseconds)
+{
+    uint32_t bdatetime_hundredths = 0;
+    int32_t hundredths = 0;
+    int32_t seconds = 0;
+
+    /* convert to seconds */
+    seconds = milliseconds / 1000;
+    hundredths = (milliseconds - (seconds * 1000)) / 10;
+    bdatetime_hundredths = bdatetime->time.hundredths;
+    bdatetime_hundredths += hundredths;
+    if (bdatetime_hundredths >= 100) {
+        /* adjust the seconds if hundredths overflow */
+        seconds++;
+        bdatetime_hundredths -= 100;
+    }
+    datetime_add_seconds(bdatetime, seconds);
+    bdatetime->time.hundredths = bdatetime_hundredths;
 }
 
 /**
@@ -958,12 +1087,14 @@ void datetime_wildcard_set(BACNET_DATE_TIME *bdatetime)
 /**
  * @brief Converts UTC to local time
  * @param local_time - the BACnet Date and Time structure to hold local time
- * @param utc_time - the BACnet Date and Time structure to hold UTC time
- * @param utc_offset_minutes - number of minutes offset from UTC
- *  Values are positive East of UTC and negative West of UTC
- *  For example, -6*60 represents 6.00 hours West of UTC
- * @param dst_adjust_minutes - number of minutes to adjust local time
- *  Values are positive East of UTC and negative West of UTC
+ * @param utc_time - the BACnet Date and Time structure with the UTC time
+ * @param utc_offset_minutes - BACnet UTC_Offset in minutes West of UTC
+ *  (local time = UTC time - offset). Values are positive West of UTC
+ *  and negative East of UTC. For example, US Eastern standard time
+ *  is 5 hours West of UTC, so the value is +5*60 = +300:
+ *  UTC 17:00 gives local 12:00.
+ * @param dst_adjust_minutes - number of minutes to subtract from the
+ *  local time in addition to the UTC offset (same sign as the offset)
  * @return true if the time is converted
  */
 bool datetime_utc_to_local(
@@ -989,14 +1120,16 @@ bool datetime_utc_to_local(
 }
 
 /**
- * @brief Converts UTC to local time
+ * @brief Converts local time to UTC
  * @param utc_time - the BACnet Date and Time structure to hold UTC time
- * @param local_time - the BACnet Date and Time structure to hold local time
- * @param utc_offset_minutes - number of minutes offset from UTC
- *  Values are positive East of UTC and negative West of UTC
- *  For example, -6*60 represents 6.00 hours West of UTC
- * @param dst_adjust_minutes - number of minutes to adjust local time
- *  Values are positive East of UTC and negative West of UTC
+ * @param local_time - the BACnet Date and Time structure with the local time
+ * @param utc_offset_minutes - BACnet UTC_Offset in minutes West of UTC
+ *  (UTC time = local time + offset). Values are positive West of UTC
+ *  and negative East of UTC. For example, US Eastern standard time
+ *  is 5 hours West of UTC, so the value is +5*60 = +300:
+ *  local 12:00 gives UTC 17:00.
+ * @param dst_adjust_minutes - number of minutes to add to the
+ *  local time in addition to the UTC offset (same sign as the offset)
  * @return true if the time is converted
  */
 bool datetime_local_to_utc(
@@ -1159,6 +1292,7 @@ int bacnet_datetime_context_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes a context tagged BACnetDateTime value from APDU buffer
  * @param apdu - the APDU buffer
@@ -1172,6 +1306,7 @@ int bacapp_decode_context_datetime(
 {
     return bacnet_datetime_context_decode(apdu, MAX_APDU, tag_number, value);
 }
+#endif
 
 /**
  * @brief Compare BACnetDateRange complex data types

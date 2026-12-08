@@ -164,7 +164,98 @@ bool PositiveInteger_Value_Object_Name(
     return status;
 }
 
-/* return apdu len, or BACNET_STATUS_ERROR on error */
+/**
+ * For a given object instance-number, returns the units property value
+ *
+ * @param  object_instance - object-instance number of the object
+ *
+ * @return  units property value
+ */
+BACNET_ENGINEERING_UNITS
+PositiveInteger_Value_Units(uint32_t object_instance)
+{
+    BACNET_ENGINEERING_UNITS units = UNITS_NO_UNITS;
+    unsigned index = 0;
+
+    index = PositiveInteger_Value_Instance_To_Index(object_instance);
+    if (index < MAX_POSITIVEINTEGER_VALUES) {
+        units = (BACNET_ENGINEERING_UNITS)PIV_Descr[index].Units;
+    }
+
+    return units;
+}
+
+/**
+ * For a given object instance-number, sets the units property value
+ *
+ * @param object_instance - object-instance number of the object
+ * @param units - units property value
+ *
+ * @return true if the units property value was set
+ */
+bool PositiveInteger_Value_Units_Set(
+    uint32_t object_instance, BACNET_ENGINEERING_UNITS units)
+{
+    bool status = false;
+    unsigned index = 0;
+
+    index = PositiveInteger_Value_Instance_To_Index(object_instance);
+    if (index < MAX_POSITIVEINTEGER_VALUES) {
+        PIV_Descr[index].Units = (uint16_t)units;
+        status = true;
+    }
+
+    return status;
+}
+
+/**
+ * For a given object instance-number, returns the out-of-service
+ * property value
+ *
+ * @param  object_instance - object-instance number of the object
+ *
+ * @return  out-of-service property value
+ */
+bool PositiveInteger_Value_Out_Of_Service(uint32_t object_instance)
+{
+    bool value = false;
+    unsigned index = 0;
+
+    index = PositiveInteger_Value_Instance_To_Index(object_instance);
+    if (index < MAX_POSITIVEINTEGER_VALUES) {
+        value = PIV_Descr[index].Out_Of_Service;
+    }
+
+    return value;
+}
+
+/**
+ * For a given object instance-number, sets the out-of-service property value
+ *
+ * @param object_instance - object-instance number of the object
+ * @param oos_flag - boolean out-of-service value
+ */
+void PositiveInteger_Value_Out_Of_Service_Set(
+    uint32_t object_instance, bool oos_flag)
+{
+    unsigned index = 0;
+
+    index = PositiveInteger_Value_Instance_To_Index(object_instance);
+    if (index < MAX_POSITIVEINTEGER_VALUES) {
+        PIV_Descr[index].Out_Of_Service = oos_flag;
+    }
+}
+
+/**
+ * ReadProperty handler for this object.  For the given ReadProperty
+ * data, the application_data is loaded or the error flags are set.
+ *
+ * @param  rpdata - BACNET_READ_PROPERTY_DATA data, including
+ * requested data and space for the reply, or error response.
+ *
+ * @return number of APDU bytes in the response, or
+ * BACNET_STATUS_ERROR on error.
+ */
 int PositiveInteger_Value_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
 {
     int apdu_len = 0; /* return value */
@@ -173,7 +264,6 @@ int PositiveInteger_Value_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
     unsigned object_index = 0;
     bool state = false;
     uint8_t *apdu = NULL;
-    POSITIVEINTEGER_VALUE_DESCR *CurrentAV;
 
     if ((rpdata == NULL) || (rpdata->application_data == NULL) ||
         (rpdata->application_data_len == 0)) {
@@ -184,9 +274,7 @@ int PositiveInteger_Value_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
 
     object_index =
         PositiveInteger_Value_Instance_To_Index(rpdata->object_instance);
-    if (object_index < MAX_POSITIVEINTEGER_VALUES) {
-        CurrentAV = &PIV_Descr[object_index];
-    } else {
+    if (object_index >= MAX_POSITIVEINTEGER_VALUES) {
         return BACNET_STATUS_ERROR;
     }
 
@@ -222,14 +310,14 @@ int PositiveInteger_Value_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
             bitstring_set_bit(&bit_string, STATUS_FLAG_OVERRIDDEN, false);
             bitstring_set_bit(
                 &bit_string, STATUS_FLAG_OUT_OF_SERVICE,
-                CurrentAV->Out_Of_Service);
+                PositiveInteger_Value_Out_Of_Service(rpdata->object_instance));
 
             apdu_len = encode_application_bitstring(&apdu[0], &bit_string);
             break;
 
         case PROP_UNITS:
-            apdu_len =
-                encode_application_enumerated(&apdu[0], CurrentAV->Units);
+            apdu_len = encode_application_enumerated(
+                &apdu[0], PositiveInteger_Value_Units(rpdata->object_instance));
             break;
             /* BACnet Testing Observed Incident oi00109
                     Positive Integer Value / Units returned wrong datatype -
@@ -241,7 +329,8 @@ int PositiveInteger_Value_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
                parties. Say 6 months -> September 2016 */
 
         case PROP_OUT_OF_SERVICE:
-            state = CurrentAV->Out_Of_Service;
+            state =
+                PositiveInteger_Value_Out_Of_Service(rpdata->object_instance);
             apdu_len = encode_application_boolean(&apdu[0], state);
             break;
         default:
@@ -254,14 +343,21 @@ int PositiveInteger_Value_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
     return apdu_len;
 }
 
-/* returns true if successful */
+/**
+ * WriteProperty handler for this object.  For the given WriteProperty
+ * data, the application_data is loaded or the error flags are set.
+ *
+ * @param  wp_data - BACNET_WRITE_PROPERTY_DATA data, including
+ * requested data and space for the reply, or error response.
+ *
+ * @return false if an error is loaded, true if no errors
+ */
 bool PositiveInteger_Value_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
 {
     bool status = false; /* return value */
     unsigned int object_index = 0;
     int len = 0;
     BACNET_APPLICATION_DATA_VALUE value = { 0 };
-    POSITIVEINTEGER_VALUE_DESCR *CurrentAV;
 
     /* decode the some of the request */
     len = bacapp_decode_application_data(
@@ -275,12 +371,9 @@ bool PositiveInteger_Value_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
     }
     object_index =
         PositiveInteger_Value_Instance_To_Index(wp_data->object_instance);
-    if (object_index < MAX_POSITIVEINTEGER_VALUES) {
-        CurrentAV = &PIV_Descr[object_index];
-    } else {
+    if (object_index >= MAX_POSITIVEINTEGER_VALUES) {
         return false;
     }
-
     switch (wp_data->object_property) {
         case PROP_PRESENT_VALUE:
             status = write_property_type_valid(
@@ -305,26 +398,41 @@ bool PositiveInteger_Value_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
                 }
             }
             break;
-
         case PROP_OUT_OF_SERVICE:
             status = write_property_type_valid(
                 wp_data, &value, BACNET_APPLICATION_TAG_BOOLEAN);
             if (status) {
-                CurrentAV->Out_Of_Service = value.type.Boolean;
+                PositiveInteger_Value_Out_Of_Service_Set(
+                    wp_data->object_instance, value.type.Boolean);
             }
             break;
-
-        case PROP_OBJECT_IDENTIFIER:
-        case PROP_OBJECT_NAME:
-        case PROP_OBJECT_TYPE:
-        case PROP_STATUS_FLAGS:
         case PROP_UNITS:
-            wp_data->error_class = ERROR_CLASS_PROPERTY;
-            wp_data->error_code = ERROR_CODE_WRITE_ACCESS_DENIED;
+            status = write_property_type_valid(
+                wp_data, &value, BACNET_APPLICATION_TAG_ENUMERATED);
+            if (status) {
+                if (value.type.Enumerated <= UINT16_MAX) {
+                    PositiveInteger_Value_Units_Set(
+                        wp_data->object_instance,
+                        (BACNET_ENGINEERING_UNITS)value.type.Enumerated);
+                } else {
+                    status = false;
+                    wp_data->error_class = ERROR_CLASS_PROPERTY;
+                    wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
+                }
+            }
             break;
         default:
-            wp_data->error_class = ERROR_CLASS_PROPERTY;
-            wp_data->error_code = ERROR_CODE_UNKNOWN_PROPERTY;
+            if (property_lists_member(
+                    PositiveInteger_Value_Properties_Required,
+                    PositiveInteger_Value_Properties_Optional,
+                    PositiveInteger_Value_Properties_Proprietary,
+                    wp_data->object_property)) {
+                wp_data->error_class = ERROR_CLASS_PROPERTY;
+                wp_data->error_code = ERROR_CODE_WRITE_ACCESS_DENIED;
+            } else {
+                wp_data->error_class = ERROR_CLASS_PROPERTY;
+                wp_data->error_code = ERROR_CODE_UNKNOWN_PROPERTY;
+            }
             break;
     }
 

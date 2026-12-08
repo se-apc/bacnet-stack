@@ -78,10 +78,9 @@ bool bacnet_recipient_same(
         }
         if (status) {
             if (r1->tag == BACNET_RECIPIENT_TAG_DEVICE) {
-                if ((r1->type.device.type == r2->type.device.type) &&
-                    (r1->type.device.instance == r2->type.device.instance)) {
-                    status = true;
-                }
+                status =
+                    (r1->type.device.type == r2->type.device.type) &&
+                    (r1->type.device.instance == r2->type.device.instance);
             } else if (r1->tag == BACNET_RECIPIENT_TAG_ADDRESS) {
                 status =
                     bacnet_address_same(&r1->type.address, &r2->type.address);
@@ -92,6 +91,36 @@ bool bacnet_recipient_same(
     }
 
     return status;
+}
+
+/**
+ * @brief Set the BACnetRecipient complex data to a device
+ * @param dest - BACnetRecipient structure
+ * @param object_type - BACnetObjectType enumeration value
+ * @param instance - BACnetObjectInstance value
+ */
+void bacnet_recipient_device_set(
+    BACNET_RECIPIENT *dest, BACNET_OBJECT_TYPE object_type, uint32_t instance)
+{
+    if (dest) {
+        dest->tag = BACNET_RECIPIENT_TAG_DEVICE;
+        dest->type.device.type = object_type;
+        dest->type.device.instance = instance;
+    }
+}
+
+/**
+ * @brief Set the BACnetRecipient complex data to an address
+ * @param dest - BACnetRecipient structure
+ * @param address - BACnetAddress structure
+ */
+void bacnet_recipient_address_set(
+    BACNET_RECIPIENT *dest, const BACNET_ADDRESS *address)
+{
+    if (dest && address) {
+        dest->tag = BACNET_RECIPIENT_TAG_ADDRESS;
+        bacnet_address_copy(&dest->type.address, address);
+    }
 }
 
 /**
@@ -452,6 +481,53 @@ int bacnet_recipient_encode(uint8_t *apdu, const BACNET_RECIPIENT *recipient)
 }
 
 /**
+ * @brief Encode a list of BACnetRecipient complex data types
+ * @param apdu  Pointer to the buffer for encoding.
+ * @param list_head  Pointer to the head of the linked list of BACnetRecipient
+ * @return bytes encoded or zero if nothing is encoded
+ */
+int bacnet_recipient_list_encode(
+    uint8_t *apdu, BACNET_RECIPIENT_LIST *list_head)
+{
+    int apdu_len = 0, len = 0;
+    BACNET_RECIPIENT_LIST *list_entry;
+
+    if (!list_head) {
+        /* encoded nothing */
+        return 0;
+    }
+    /* how big? */
+    list_entry = list_head;
+    while (list_entry != NULL) {
+        len = bacnet_recipient_encode(apdu, &list_entry->recipient);
+        apdu_len += len;
+        if (apdu) {
+            apdu += len;
+        }
+        list_entry = list_entry->next;
+    }
+
+    return apdu_len;
+}
+
+/**
+ * @brief Convert an array of BACnetRecipient to linked list
+ * @param array pointer to element zero of the array
+ * @param size number of elements in the array
+ */
+void bacnet_recipient_list_link_array(BACNET_RECIPIENT_LIST *array, size_t size)
+{
+    size_t i = 0;
+
+    for (i = 0; i < size; i++) {
+        if (i > 0) {
+            array[i - 1].next = &array[i];
+        }
+        array[i].next = NULL;
+    }
+}
+
+/**
  * @brief Encode a BACnetRecipient complex data type
  * @param apdu - the APDU buffer
  * @param tag_number - context tag number
@@ -503,7 +579,7 @@ int bacnet_recipient_decode(
     int len = 0, apdu_len = 0;
     BACNET_OBJECT_TYPE object_type = OBJECT_DEVICE;
     uint32_t instance = 0;
-    BACNET_ADDRESS address;
+    BACNET_ADDRESS address = { 0 };
 
     if (!apdu) {
         return BACNET_STATUS_REJECT;

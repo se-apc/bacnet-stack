@@ -2,6 +2,7 @@
  * @file
  * @author Krzysztof Malorny <malornykrzysztof@gmail.com>
  * @author Ed Hague <edward@bac-test.com>
+ * @author Steve Karg <skarg@users.sourceforge.net>
  * @date 2011, 2018
  * @brief A basic BACnet Notification Class object
  * @copyright SPDX-License-Identifier: MIT
@@ -38,31 +39,28 @@ static NOTIFICATION_CLASS_INFO NC_Info[MAX_NOTIFICATION_CLASSES];
 static uint8_t Event_Buffer[MAX_APDU];
 
 /* These three arrays are used by the ReadPropertyMultiple handler */
-static const int Notification_Properties_Required[] = { PROP_OBJECT_IDENTIFIER,
-                                                        PROP_OBJECT_NAME,
-                                                        PROP_OBJECT_TYPE,
-                                                        PROP_PRIORITY,
-                                                        PROP_ACK_REQUIRED,
-                                                        PROP_RECIPIENT_LIST,
-                                                        -1 };
+static const int Properties_Required[] = {
+    PROP_OBJECT_IDENTIFIER, PROP_OBJECT_NAME,
+    PROP_OBJECT_TYPE,       PROP_NOTIFICATION_CLASS,
+    PROP_PRIORITY,          PROP_ACK_REQUIRED,
+    PROP_RECIPIENT_LIST,    -1
+};
 
-static const int Notification_Properties_Optional[] = { PROP_DESCRIPTION,
-                                                        PROP_NOTIFICATION_CLASS,
-                                                        -1 };
+static const int Properties_Optional[] = { PROP_DESCRIPTION, -1 };
 
-static const int Notification_Properties_Proprietary[] = { -1 };
+static const int Properties_Proprietary[] = { -1 };
 
 void Notification_Class_Property_Lists(
     const int **pRequired, const int **pOptional, const int **pProprietary)
 {
     if (pRequired) {
-        *pRequired = Notification_Properties_Required;
+        *pRequired = Properties_Required;
     }
     if (pOptional) {
-        *pOptional = Notification_Properties_Optional;
+        *pOptional = Properties_Optional;
     }
     if (pProprietary) {
-        *pProprietary = Notification_Properties_Proprietary;
+        *pProprietary = Properties_Proprietary;
     }
     return;
 }
@@ -272,6 +270,7 @@ int Notification_Class_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
                 Destination = &CurrentNotify->Recipient_List[idx];
                 Recipient = &Destination->Recipient;
                 if (!bacnet_recipient_device_wildcard(Recipient)) {
+                    /* unused slot denoted by wildcard */
                     apdu_len +=
                         bacnet_destination_encode(&apdu[apdu_len], Destination);
                 }
@@ -414,6 +413,17 @@ bool Notification_Class_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
                 }
             }
             /* Decoded all recipient list */
+            for (idx = 0; idx < NC_MAX_RECIPIENTS; idx++) {
+                BACNET_DESTINATION *destination =
+                    &TmpNotify.Recipient_List[idx];
+
+                if (!datetime_time_is_valid(&destination->FromTime) ||
+                    !datetime_time_is_valid(&destination->ToTime)) {
+                    wp_data->error_class = ERROR_CLASS_PROPERTY;
+                    wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
+                    return false;
+                }
+            }
             /* copy elements from temporary object */
             for (idx = 0; idx < NC_MAX_RECIPIENTS; idx++) {
                 BACNET_ADDRESS src = { 0 };
@@ -421,26 +431,6 @@ bool Notification_Class_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
                 uint32_t device_id;
                 BACNET_DESTINATION *destination;
                 BACNET_RECIPIENT *recipient;
-                uint8_t ft_hour = TmpNotify.Recipient_List[idx].FromTime.hour;
-                uint8_t ft_min = TmpNotify.Recipient_List[idx].FromTime.min;
-                uint8_t ft_sec = TmpNotify.Recipient_List[idx].FromTime.sec;
-                uint8_t ft_hundredths =
-                    TmpNotify.Recipient_List[idx].FromTime.hundredths;
-                uint8_t tt_hour = TmpNotify.Recipient_List[idx].ToTime.hour;
-                uint8_t tt_min = TmpNotify.Recipient_List[idx].ToTime.min;
-                uint8_t tt_sec = TmpNotify.Recipient_List[idx].ToTime.sec;
-                uint8_t tt_hundredths =
-                    TmpNotify.Recipient_List[idx].ToTime.hundredths;
-
-                if ((ft_hour > 23 || ft_min > 59 || ft_sec > 59 ||
-                     ft_hundredths > 100) ||
-                    (tt_hour > 23 || tt_min > 59 || tt_sec > 59 ||
-                     tt_hundredths > 100)) {
-                    wp_data->error_class = ERROR_CLASS_PROPERTY;
-                    wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
-                    status = false;
-                    break;
-                }
 
                 destination = &CurrentNotify->Recipient_List[idx];
                 bacnet_destination_copy(
@@ -454,19 +444,16 @@ bool Notification_Class_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
                 }
             }
             break;
-
-        case PROP_OBJECT_IDENTIFIER:
-        case PROP_OBJECT_NAME:
-        case PROP_OBJECT_TYPE:
-        case PROP_DESCRIPTION:
-        case PROP_NOTIFICATION_CLASS:
-            wp_data->error_class = ERROR_CLASS_PROPERTY;
-            wp_data->error_code = ERROR_CODE_WRITE_ACCESS_DENIED;
-            break;
-
         default:
-            wp_data->error_class = ERROR_CLASS_PROPERTY;
-            wp_data->error_code = ERROR_CODE_UNKNOWN_PROPERTY;
+            if (property_lists_member(
+                    Properties_Required, Properties_Optional,
+                    Properties_Proprietary, wp_data->object_property)) {
+                wp_data->error_class = ERROR_CLASS_PROPERTY;
+                wp_data->error_code = ERROR_CODE_WRITE_ACCESS_DENIED;
+            } else {
+                wp_data->error_class = ERROR_CLASS_PROPERTY;
+                wp_data->error_code = ERROR_CODE_UNKNOWN_PROPERTY;
+            }
             break;
     }
 
@@ -639,10 +626,13 @@ void Notification_Class_common_reporting_function(
 {
     /* Fill the parameters common for all types of events. */
 
-    NOTIFICATION_CLASS_INFO *CurrentNotify;
-    BACNET_DESTINATION *pBacDest;
-    uint32_t notify_index;
-    uint8_t index;
+    NOTIFICATION_CLASS_INFO *CurrentNotify = NULL;
+    BACNET_DESTINATION *pBacDest = NULL;
+    uint32_t notify_index = 0;
+    uint8_t index = 0;
+    BACNET_ADDRESS dest = { 0 };
+    uint32_t device_id = 0;
+    unsigned max_apdu = 0;
 
     notify_index =
         Notification_Class_Instance_To_Index(event_data->notificationClass);
@@ -700,13 +690,10 @@ void Notification_Class_common_reporting_function(
     pBacDest = &CurrentNotify->Recipient_List[0];
     for (index = 0; index < NC_MAX_RECIPIENTS; index++, pBacDest++) {
         if (bacnet_recipient_device_wildcard(&pBacDest->Recipient)) {
+            /* unused slots denoted by wildcard */
             continue;
         }
         if (IsRecipientActive(pBacDest, event_data->toState)) {
-            BACNET_ADDRESS dest;
-            uint32_t device_id;
-            unsigned max_apdu;
-
             /* Process Identifier */
             event_data->processIdentifier = pBacDest->ProcessIdentifier;
 
@@ -730,11 +717,8 @@ void Notification_Class_common_reporting_function(
                 /* send notification to the address indicated */
                 dest = pBacDest->Recipient.type.address;
                 if (pBacDest->ConfirmedNotify == true) {
-                    if (address_get_device_id(&dest, &device_id)) {
-                        Send_CEvent_Notify(device_id, event_data);
-                    } else {
-                        Send_CEvent_Notify_Dest_Addr(event_data, &dest);
-                    }
+                    Send_CEvent_Notify_Address(
+                        Event_Buffer, sizeof(Event_Buffer), event_data, &dest);
                 } else {
                     Send_UEvent_Notify(Event_Buffer, event_data, &dest);
                 }
@@ -831,11 +815,15 @@ int Notification_Class_Add_List_Element(BACNET_LIST_ELEMENT_DATA *list_element)
         return BACNET_STATUS_ABORT;
     }
     if (list_element->object_property != PROP_RECIPIENT_LIST) {
-        list_element->error_class = ERROR_CLASS_SERVICES;
-        list_element->error_code = ERROR_CODE_PROPERTY_IS_NOT_A_LIST;
+        /* The specified property is currently not modifiable
+           by the requester.*/
+        list_element->error_class = ERROR_CLASS_PROPERTY;
+        list_element->error_code = ERROR_CODE_WRITE_ACCESS_DENIED;
         return BACNET_STATUS_ERROR;
     }
     if (list_element->array_index != BACNET_ARRAY_ALL) {
+        /* An array index is provided but the property is
+           not a BACnetARRAY of BACnetLIST.*/
         list_element->error_class = ERROR_CLASS_PROPERTY;
         list_element->error_code = ERROR_CODE_PROPERTY_IS_NOT_AN_ARRAY;
         return BACNET_STATUS_ERROR;
@@ -856,6 +844,7 @@ int Notification_Class_Add_List_Element(BACNET_LIST_ELEMENT_DATA *list_element)
         d1 = &notification->Recipient_List[index];
         r1 = &d1->Recipient;
         if (!bacnet_recipient_device_wildcard(r1)) {
+            /* unused slots denoted by wildcard */
             element_count++;
         }
     }
@@ -871,8 +860,10 @@ int Notification_Class_Add_List_Element(BACNET_LIST_ELEMENT_DATA *list_element)
             new_element_count++;
             application_data += len;
             application_data_len -= len;
-            if (new_element_count >= NC_MAX_RECIPIENTS) {
-                list_element->first_failed_element_number = new_element_count;
+            if ((new_element_count >= NC_MAX_RECIPIENTS) &&
+                (application_data_len > 0)) {
+                list_element->first_failed_element_number =
+                    new_element_count + 1;
                 list_element->error_class = ERROR_CLASS_RESOURCES;
                 list_element->error_code =
                     ERROR_CODE_NO_SPACE_TO_ADD_LIST_ELEMENT;
@@ -945,7 +936,8 @@ int Notification_Class_Add_List_Element(BACNET_LIST_ELEMENT_DATA *list_element)
                 BACNET_RECIPIENT *r2;
                 d2 = &notification->Recipient_List[j];
                 r2 = &d2->Recipient;
-                if (!bacnet_recipient_device_wildcard(r2)) {
+                if (bacnet_recipient_device_wildcard(r2)) {
+                    /* unused slot denoted by wildcard */
                     bacnet_destination_copy(d2, d1);
                     break;
                 }
@@ -997,11 +989,15 @@ int Notification_Class_Remove_List_Element(
         return BACNET_STATUS_ABORT;
     }
     if (list_element->object_property != PROP_RECIPIENT_LIST) {
-        list_element->error_class = ERROR_CLASS_SERVICES;
-        list_element->error_code = ERROR_CODE_PROPERTY_IS_NOT_A_LIST;
+        /* The specified property is currently not modifiable
+           by the requester.*/
+        list_element->error_class = ERROR_CLASS_PROPERTY;
+        list_element->error_code = ERROR_CODE_WRITE_ACCESS_DENIED;
         return BACNET_STATUS_ERROR;
     }
     if (list_element->array_index != BACNET_ARRAY_ALL) {
+        /* An array index is provided but the property is
+           not a BACnetARRAY of BACnetLIST.*/
         list_element->error_class = ERROR_CLASS_PROPERTY;
         list_element->error_code = ERROR_CODE_PROPERTY_IS_NOT_AN_ARRAY;
         return BACNET_STATUS_ERROR;
@@ -1022,6 +1018,7 @@ int Notification_Class_Remove_List_Element(
         d1 = &notification->Recipient_List[index];
         r1 = &d1->Recipient;
         if (!bacnet_recipient_device_wildcard(r1)) {
+            /* unused slot denoted by wildcard */
             element_count++;
         }
     }
@@ -1036,9 +1033,10 @@ int Notification_Class_Remove_List_Element(
             remove_element_count++;
             application_data += len;
             application_data_len -= len;
-            if (remove_element_count >= NC_MAX_RECIPIENTS) {
+            if ((remove_element_count >= NC_MAX_RECIPIENTS) &&
+                (application_data_len > 0)) {
                 list_element->first_failed_element_number =
-                    remove_element_count;
+                    remove_element_count + 1;
                 list_element->error_class = ERROR_CLASS_SERVICES;
                 list_element->error_code = ERROR_CODE_LIST_ELEMENT_NOT_FOUND;
                 return BACNET_STATUS_ERROR;

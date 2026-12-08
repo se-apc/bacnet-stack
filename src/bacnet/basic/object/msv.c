@@ -27,13 +27,14 @@ struct object_data {
     bool Out_Of_Service : 1;
     bool Change_Of_Value : 1;
     bool Write_Enabled : 1;
-    uint8_t Present_Value;
-    uint8_t Present_Value_Backup;
+    uint32_t Present_Value;
+    uint32_t Present_Value_Backup;
     uint8_t Reliability;
     BACNET_CHARACTER_STRING Object_Name;
     /* The state text functions expect a list of C strings separated by '\0' */
     const char *State_Text;
     BACNET_CHARACTER_STRING Description;
+    void *Context;
 };
 /* Key List for storing the object data sorted by instance number  */
 static OS_Keylist Object_List;
@@ -49,13 +50,16 @@ static const char *Default_State_Text = "State 1\0"
 
 /* These three arrays are used by the ReadPropertyMultiple handler */
 static const int Properties_Required[] = {
+    /* unordered list of required properties */
     PROP_OBJECT_IDENTIFIER, PROP_OBJECT_NAME,      PROP_OBJECT_TYPE,
     PROP_PRESENT_VALUE,     PROP_STATUS_FLAGS,     PROP_EVENT_STATE,
     PROP_OUT_OF_SERVICE,    PROP_NUMBER_OF_STATES, -1
 };
 
-static const int Properties_Optional[] = { PROP_DESCRIPTION, PROP_RELIABILITY,
-                                           PROP_STATE_TEXT, -1 };
+static const int Properties_Optional[] = {
+    /* unordered list of required properties */
+    PROP_DESCRIPTION, PROP_RELIABILITY, PROP_STATE_TEXT, -1
+};
 
 static const int Properties_Proprietary[] = { -1 };
 
@@ -904,17 +908,21 @@ bool Multistate_Value_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
         case PROP_PRESENT_VALUE:
             status = write_property_type_valid(
                 wp_data, &value, BACNET_APPLICATION_TAG_UNSIGNED_INT);
-            if (Multistate_Value_Out_Of_Service(wp_data->object_instance) ==
-                true) {
-                if (status) {
-                    status = Multistate_Value_Present_Value_Write(
-                        wp_data->object_instance, value.type.Enumerated,
-                        &wp_data->error_class, &wp_data->error_code);
-                }
-            } else {
+            if (status &&
+                !Multistate_Value_Out_Of_Service(wp_data->object_instance)) {
                 wp_data->error_class = ERROR_CLASS_PROPERTY;
                 wp_data->error_code = ERROR_CODE_WRITE_ACCESS_DENIED;
                 status = false;
+            } else if (status) {
+                status = false;
+                if (value.type.Unsigned_Int <= UINT32_MAX) {
+                    status = Multistate_Value_Present_Value_Write(
+                        wp_data->object_instance, value.type.Unsigned_Int,
+                        &wp_data->error_class, &wp_data->error_code);
+                } else {
+                    wp_data->error_class = ERROR_CLASS_PROPERTY;
+                    wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
+                }
             }
             break;
         case PROP_OUT_OF_SERVICE:
@@ -998,6 +1006,38 @@ void Multistate_Value_Write_Disable(uint32_t object_instance)
 }
 
 /**
+ * @brief Set the context used with a specific object instance
+ * @param object_instance [in] BACnet object instance number
+ * @param context [in] pointer to the context
+ */
+void *Multistate_Value_Context_Get(uint32_t object_instance)
+{
+    struct object_data *pObject;
+
+    pObject = Keylist_Data(Object_List, object_instance);
+    if (pObject) {
+        return pObject->Context;
+    }
+
+    return NULL;
+}
+
+/**
+ * @brief Set the context used with a specific object instance
+ * @param object_instance [in] BACnet object instance number
+ * @param context [in] pointer to the context
+ */
+void Multistate_Value_Context_Set(uint32_t object_instance, void *context)
+{
+    struct object_data *pObject;
+
+    pObject = Keylist_Data(Object_List, object_instance);
+    if (pObject) {
+        pObject->Context = context;
+    }
+}
+
+/**
  * @brief Creates a new object and adds it to the object list
  * @param  object_instance - object-instance number of the object
  * @return the object-instance that was created, or BACNET_MAX_INSTANCE
@@ -1007,6 +1047,9 @@ uint32_t Multistate_Value_Create(uint32_t object_instance)
     struct object_data *pObject = NULL;
     int index = 0;
 
+    if (!Object_List) {
+        Object_List = Keylist_Create();
+    }
     if (object_instance > BACNET_MAX_INSTANCE) {
         return BACNET_MAX_INSTANCE;
     } else if (object_instance == BACNET_MAX_INSTANCE) {

@@ -100,6 +100,24 @@ static void testBACnetDateTimeAdd(void)
     datetime_set_values(&test_bdatetime, 2013, 6, 5, 23, 59, 59, 0);
     diff = datetime_compare(&test_bdatetime, &bdatetime);
     zassert_equal(diff, 0, NULL);
+
+    datetime_set_values(&bdatetime, 2013, 6, 6, 0, 59, 59, 0);
+    datetime_add_seconds(&bdatetime, 1);
+    datetime_set_values(&test_bdatetime, 2013, 6, 6, 1, 0, 0, 0);
+    diff = datetime_compare(&test_bdatetime, &bdatetime);
+    zassert_equal(diff, 0, "diff=%d", diff);
+
+    datetime_set_values(&bdatetime, 2013, 6, 6, 0, 0, 0, 0);
+    datetime_add_seconds(&bdatetime, -1);
+    datetime_set_values(&test_bdatetime, 2013, 6, 5, 23, 59, 59, 0);
+    diff = datetime_compare(&test_bdatetime, &bdatetime);
+    zassert_equal(diff, 0, "diff=%d", diff);
+
+    datetime_set_values(&bdatetime, 2013, 6, 6, 0, 59, 59, 99);
+    datetime_add_milliseconds(&bdatetime, 10);
+    datetime_set_values(&test_bdatetime, 2013, 6, 6, 1, 0, 0, 0);
+    diff = datetime_compare(&test_bdatetime, &bdatetime);
+    zassert_equal(diff, 0, "diff=%d", diff);
 }
 
 static void testBACnetDateTimeSeconds(void)
@@ -578,7 +596,7 @@ static void testDatetimeConvertUTC(void)
 {
     BACNET_DATE_TIME local_time;
     BACNET_DATE_TIME utc_time;
-    /* values are positive east of UTC and negative west of UTC */
+    /* BACnet UTC_Offset is positive west of UTC and negative east of UTC */
     int16_t utc_offset_minutes = 0;
     int8_t dst_adjust_minutes = 0;
 

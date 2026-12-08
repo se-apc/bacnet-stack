@@ -23,7 +23,7 @@ on:
 
 jobs:
   log-the-inputs:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - run: |
           echo "Log level: $LEVEL"
@@ -35,10 +35,10 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
 
   raspi-bip-apps:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Create Build Environment
       run: |
@@ -54,19 +54,19 @@ jobs:
         make LEGACY=true all
 
   piface:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Checkout libmcp23s17 repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: piface/libmcp23s17
         path: ./apps/piface/libmcp23s17
 
     - name: Checkout libpifacedigital repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: piface/libpifacedigital
         path: ./apps/piface/libpifacedigital
@@ -103,13 +103,13 @@ jobs:
         make piface
 
   blinkt:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Checkout pigpio repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: joan2937/pigpio
         path: ./apps/blinkt/pigpio

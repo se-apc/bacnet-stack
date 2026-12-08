@@ -37,6 +37,7 @@ typedef struct analog_value_descr {
     BACNET_CHARACTER_STRING Object_Name;
     BACNET_CHARACTER_STRING Description;
     BACNET_RELIABILITY Reliability;
+    void *Context;
 #if defined(INTRINSIC_REPORTING)
     uint32_t Time_Delay;
     uint32_t Notification_Class;
@@ -55,6 +56,15 @@ typedef struct analog_value_descr {
     ACK_NOTIFICATION Ack_notify_data;
 #endif
 } ANALOG_VALUE_DESCR;
+
+/**
+ * @brief Callback for gateway write present value request
+ * @param  object_instance - object-instance number of the object
+ * @param  old_value - floating point analog value prior to write
+ * @param  value - floating point analog value of the write
+ */
+typedef void (*analog_value_write_present_value_callback)(
+    uint32_t object_instance, float old_value, float value);
 
 #ifdef __cplusplus
 extern "C" {
@@ -88,6 +98,9 @@ bool Analog_Value_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data);
 BACNET_STACK_EXPORT
 bool Analog_Value_Present_Value_Backup_Set(
     uint32_t object_instance, float value);
+BACNET_STACK_EXPORT
+void Analog_Value_Write_Present_Value_Callback_Set(
+    analog_value_write_present_value_callback cb);
 
 BACNET_STACK_EXPORT
 bool Analog_Value_Present_Value_Set(
@@ -210,6 +223,11 @@ BACNET_STACK_EXPORT
 int Analog_Value_Alarm_Summary(
     unsigned index, BACNET_GET_ALARM_SUMMARY_DATA *getalarm_data);
 #endif
+
+BACNET_STACK_EXPORT
+void *Analog_Value_Context_Get(uint32_t object_instance);
+BACNET_STACK_EXPORT
+void Analog_Value_Context_Set(uint32_t object_instance, void *context);
 
 BACNET_STACK_EXPORT
 uint32_t Analog_Value_Create(uint32_t object_instance);

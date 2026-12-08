@@ -5,7 +5,7 @@
  * @date May 2022
  * @copyright SPDX-License-Identifier: MIT
  */
-#include <stdlib.h> /* For calloc() */
+#include <stdlib.h>
 #include <zephyr/ztest.h>
 #include <bacnet/datalink/bsc/bvlc-sc.h>
 
@@ -137,8 +137,10 @@ static void test_header_modifications(
             dest_options_absent, data_options_absent, payload_len);
         zassert_equal(ret, true, NULL);
         zassert_equal(message.hdr.payload_len, payload_len, NULL);
-        res = memcmp(message.hdr.payload, payload, payload_len);
-        zassert_equal(res, 0, NULL);
+        if (payload_len > 0) {
+            res = memcmp(message.hdr.payload, payload, payload_len);
+            zassert_equal(res, 0, NULL);
+        }
         zassert_equal(
             memcmp(&test.address, message.hdr.origin, sizeof(test.address)), 0,
             NULL);
@@ -153,8 +155,10 @@ static void test_header_modifications(
             dest_options_absent, data_options_absent, payload_len);
         zassert_equal(ret, true, NULL);
         zassert_equal(message.hdr.payload_len, payload_len, NULL);
-        res = memcmp(message.hdr.payload, payload, payload_len);
-        zassert_equal(res, 0, NULL);
+        if (payload_len > 0) {
+            res = memcmp(message.hdr.payload, payload, payload_len);
+            zassert_equal(res, 0, NULL);
+        }
 
         if (origin) {
             zassert_equal(
@@ -205,8 +209,10 @@ static void test_header_modifications(
             dest_options_absent, data_options_absent, payload_len);
         zassert_equal(ret, true, NULL);
         zassert_equal(message.hdr.payload_len, payload_len, NULL);
-        res = memcmp(message.hdr.payload, payload, payload_len);
-        zassert_equal(res, 0, NULL);
+        if (payload_len > 0) {
+            res = memcmp(message.hdr.payload, payload, payload_len);
+            zassert_equal(res, 0, NULL);
+        }
         zassert_equal(
             memcmp(&test.address, message.hdr.origin, sizeof(test.address)), 0,
             NULL);
@@ -227,8 +233,10 @@ static void test_header_modifications(
         dest_options_absent, data_options_absent, payload_len);
     zassert_equal(ret, true, NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
 }
 
 static void test_1_option_data(
@@ -272,8 +280,10 @@ static void test_1_option_data(
         message.data_options[0].type, BVLC_SC_OPTION_TYPE_SECURE_PATH, NULL);
     zassert_equal(message.data_options[0].must_understand, true, NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
     test_header_modifications(
         buf, len, bvlc_function, message_id, origin, dest, payload, payload_len,
         true, false);
@@ -389,8 +399,10 @@ static void test_3_options_different_buffer_data(
         message.data_options[2].packed_header_marker & BVLC_SC_HEADER_DATA, 0,
         NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
 }
 
 /* 3 options are added to pdu in total: 1 sc, 2 proprietary */
@@ -502,8 +514,10 @@ static void test_3_options_data(
         message.data_options[0].packed_header_marker & BVLC_SC_HEADER_DATA, 0,
         NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
     test_header_modifications(
         buf, len, bvlc_function, message_id, origin, dest, payload, payload_len,
         true, false);
@@ -810,8 +824,10 @@ static void test_1_option_dest(
         sizeof(proprietary_data1));
     zassert_equal(res, 0, NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
     test_header_modifications(
         buf, len, bvlc_function, message_id, origin, dest, payload, payload_len,
         false, true);
@@ -961,8 +977,10 @@ static void test_3_options_dest(
         sizeof(proprietary_data1));
     zassert_equal(res, 0, NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
     test_header_modifications(
         buf, len, bvlc_function, message_id, origin, dest, payload, payload_len,
         false, true);
@@ -1111,8 +1129,10 @@ static void test_3_options_dest_different_buffer(
         sizeof(proprietary_data1));
     zassert_equal(res, 0, NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
     test_header_modifications(
         buf1, len, bvlc_function, message_id, origin, dest, payload,
         payload_len, false, true);
@@ -1490,8 +1510,10 @@ static void test_options_mixed_case1(
         sizeof(proprietary_data2));
     zassert_equal(res, 0, NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
     test_header_modifications(
         buf, len, bvlc_function, message_id, origin, dest, payload, payload_len,
         false, false);
@@ -1678,8 +1700,10 @@ static void test_options_mixed_case2(
         sizeof(proprietary_data1));
     zassert_equal(res, 0, NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
     test_header_modifications(
         buf, len, bvlc_function, message_id, origin, dest, payload, payload_len,
         false, false);
@@ -1866,8 +1890,10 @@ static void test_options_mixed_case3(
         sizeof(proprietary_data3));
     zassert_equal(res, 0, NULL);
     zassert_equal(message.hdr.payload_len, payload_len, NULL);
-    res = memcmp(message.hdr.payload, payload, payload_len);
-    zassert_equal(res, 0, NULL);
+    if (payload_len > 0) {
+        res = memcmp(message.hdr.payload, payload, payload_len);
+        zassert_equal(res, 0, NULL);
+    }
     test_header_modifications(
         buf, len, bvlc_function, message_id, origin, dest, payload, payload_len,
         false, false);
@@ -2770,7 +2796,9 @@ static void test_ADDRESS_RESOLUTION_ACK(void)
     const char *err_desc = NULL;
 
     web_socket_uris[0] = 0;
-    sprintf(web_socket_uris, "%s %s", "web_socket_uri1", "web_socket_uri2");
+    snprintf(
+        web_socket_uris, sizeof(web_socket_uris), "%s %s", "web_socket_uri1",
+        "web_socket_uri2");
     memset(&origin.address, 0x91, BVLC_SC_VMAC_SIZE);
     memset(&dest.address, 0xef, BVLC_SC_VMAC_SIZE);
 
@@ -4214,6 +4242,77 @@ static void test_BAD_HEADER_OPTIONS(void)
     len = bvlc_sc_add_option_to_data_options(
         buf, sizeof(buf), buf, 4, optbuf, optlen);
     zassert_equal(len, 0, NULL);
+
+    /* proprietary option with invalid hdr_len < 3 */
+    memset(buf, 0, sizeof(buf));
+    memset(&message, 0, sizeof(message));
+    npdu[0] = 0x01;
+    len = bvlc_sc_encode_encapsulated_npdu(
+        buf, sizeof(buf), message_id, NULL, NULL, npdu, 1);
+    zassert_not_equal(len, 0, NULL);
+
+    /* insert malformed data option before payload */
+    memmove(&buf[9], &buf[4], 1);
+    buf[1] |= BVLC_SC_CONTROL_DATA_OPTIONS;
+    buf[4] = BVLC_SC_OPTION_TYPE_PROPRIETARY | BVLC_SC_HEADER_DATA;
+    npdulen = 2;
+    memcpy(&buf[5], &npdulen, sizeof(npdulen));
+    buf[7] = 0x34;
+    buf[8] = 0x12;
+    len += 5;
+
+    ret = bvlc_sc_decode_message(
+        buf, len, &message, &error_code, &error_class, &err_desc);
+    zassert_equal(ret, false, NULL);
+    zassert_equal(error_code, ERROR_CODE_HEADER_ENCODING_ERROR, NULL);
+    zassert_equal(error_class, ERROR_CLASS_COMMUNICATION, NULL);
+}
+
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bvlc_sc_tests, test_TRAILING_MORE_OPTION)
+#else
+static void test_TRAILING_MORE_OPTION(void)
+#endif
+{
+    /* Regression test for a security issue: an option list whose last
+       (and only) option still has the 'More Options Follow' flag set
+       must be rejected as an incomplete message, instead of being
+       accepted and causing the option decode walk to read/write past
+       the end of the message buffer (and past the fixed-size decoded
+       option array) on subsequent iterations. */
+    uint8_t buf[64];
+    uint8_t optbuf[8];
+    size_t len;
+    size_t optlen;
+    BVLC_SC_DECODED_MESSAGE message;
+    uint16_t error_code;
+    uint16_t error_class;
+    uint16_t message_id = 0x1234;
+    bool ret;
+    const char *err_desc = NULL;
+
+    memset(buf, 0, sizeof(buf));
+    memset(&message, 0, sizeof(message));
+
+    len = bvlc_sc_encode_heartbeat_request(buf, sizeof(buf), message_id);
+    zassert_not_equal(len, 0, NULL);
+
+    optlen = bvlc_sc_encode_secure_path_option(optbuf, sizeof(optbuf), false);
+    zassert_not_equal(optlen, 0, NULL);
+
+    len = bvlc_sc_add_option_to_data_options(
+        buf, sizeof(buf), buf, len, optbuf, optlen);
+    zassert_not_equal(len, 0, NULL);
+
+    /* the message ends right after this single option, but a malicious
+       peer marks it as if more options follow */
+    buf[4] |= BVLC_SC_HEADER_MORE;
+
+    ret = bvlc_sc_decode_message(
+        buf, len, &message, &error_code, &error_class, &err_desc);
+    zassert_equal(ret, false, NULL);
+    zassert_equal(error_code, ERROR_CODE_MESSAGE_INCOMPLETE, NULL);
+    zassert_equal(error_class, ERROR_CLASS_COMMUNICATION, NULL);
 }
 
 #if defined(CONFIG_ZTEST_NEW_API)
@@ -4569,6 +4668,7 @@ void test_main(void)
         ztest_unit_test(test_HEARTBEAT_ACK),
         ztest_unit_test(test_PROPRIETARY_MESSAGE),
         ztest_unit_test(test_BAD_HEADER_OPTIONS),
+        ztest_unit_test(test_TRAILING_MORE_OPTION),
         ztest_unit_test(test_BAD_ENCODE_PARAMS),
         ztest_unit_test(test_BAD_DECODE_PARAMS),
         ztest_unit_test(test_BROADCAST));

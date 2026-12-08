@@ -12,6 +12,12 @@
 #include "bacnet/bacdef.h"
 #include "bacnet/npdu.h"
 #include "bacnet/basic/object/nc.h"
+#include "bacnet/basic/service/s_cevent.h"
+
+unsigned Confirmed_Address_Notify_Count;
+unsigned Confirmed_Device_Notify_Count;
+unsigned Unconfirmed_Notify_Count;
+BACNET_ADDRESS Last_Notify_Address;
 
 uint32_t Device_Object_Instance_Number(void)
 {
@@ -25,23 +31,31 @@ int Send_UEvent_Notify(
 {
     (void)buffer;
     (void)data;
-    (void)dest;
+    Last_Notify_Address = *dest;
+    Unconfirmed_Notify_Count++;
     return 0;
 }
 
 uint8_t
-Send_CEvent_Notify(uint32_t device_id, BACNET_EVENT_NOTIFICATION_DATA *data)
+Send_CEvent_Notify(uint32_t device_id, const BACNET_EVENT_NOTIFICATION_DATA *data)
 {
     (void)device_id;
     (void)data;
+    Confirmed_Device_Notify_Count++;
     return 0;
 }
 
-uint8_t Send_CEvent_Notify_Dest_Addr(
-    BACNET_EVENT_NOTIFICATION_DATA *data, BACNET_ADDRESS *dest)
+uint8_t Send_CEvent_Notify_Address(
+    uint8_t *buffer,
+    uint16_t buffer_len,
+    const BACNET_EVENT_NOTIFICATION_DATA *data,
+    BACNET_ADDRESS *dest)
 {
+    (void)buffer;
+    (void)buffer_len;
     (void)data;
-    (void)dest;
+    Last_Notify_Address = *dest;
+    Confirmed_Address_Notify_Count++;
     return 0;
 }
 
@@ -57,8 +71,8 @@ bool datetime_local(
     int16_t *utc_offset_minutes,
     bool *dst_active)
 {
-    (void)bdate;
-    (void)btime;
+    datetime_set_date(bdate, 2026, 12, 8);
+    datetime_set_time(btime, 12, 0, 0, 0);
     (void)utc_offset_minutes;
     (void)dst_active;
     return true;

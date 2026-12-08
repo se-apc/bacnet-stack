@@ -5,16 +5,18 @@
 # sudo apt-get install -qq build-essential mingw-w64 curl git
 #
 # Prior to running this script, be sure to:
-# a) update CHANGELOG and version.h with new version number, and commit changes.
+# a) update CHANGELOG, version.h and CMakeLists.txt with new version number
+# b) commit those changes into this long term branch bacnet-stack-1.4
 # After running this script, be sure to:
-# a) create long term branch as bacnet-stack-x.y if needed
+# c) push tags and branch to github
+# d) mirror github to sourceforge using mirror.sh
 
 USERNAME='skarg'
 
 if [ -z "$1" ]
 then
   echo "Usage: `basename $0` 0.0.0"
-  echo "Builds the Win32 release files, archives the source, and uploads them to sf.net"
+  echo "Builds Win32 release files. Archives source. Uploads to sf.net site."
   exit 1
 fi
 
@@ -25,7 +27,7 @@ url_api='https://sourceforge.net/projects/bacnet/files'
 url_frs="${USERNAME},bacnet@frs.sourceforge.net:/home/frs/project/b/ba/bacnet"
 url_frs_tools="$url_frs/bacnet-tools"
 url_frs_source="$url_frs/bacnet-stack"
-work_tree=$(mktemp -d 2>/dev/null || mktemp -d -t 'mytmpdir')
+work_tree=${WORK_TREE:-$(mktemp -d 2>/dev/null || mktemp -d -t 'mytmpdir')}
 
 function bacnet_tag() {
     echo "Tagging Source Code $tag_name"
@@ -40,11 +42,8 @@ function bacnet_create_work_tree() {
 function bacnet_build_apps() {
     echo ""
     echo "Build Win32 Apps"
-    export CC=i686-w64-mingw32-gcc
-    export LD=i686-w64-mingw32-ld
-    i686-w64-mingw32-gcc --version
     make -C $work_tree clean
-    make -C $work_tree -s LEGACY=true win32
+    make -C $work_tree -s LEGACY=true mingw32
 }
 
 function bacnet_zip_apps() {
@@ -54,7 +53,7 @@ function bacnet_zip_apps() {
     cp $work_tree/bin/bvlc.bat $work_tree/$tools
     cp $work_tree/bin/readme.txt $work_tree/$tools
     cp $work_tree/apps/mstpcap/mstpcap.txt $work_tree/$tools
-    zip -r $work_tree/$tools.zip $work_tree/$tools
+    (cd $work_tree && zip -r $tools.zip $tools)
     rm $work_tree/$tools/*.exe
     rm $work_tree/$tools/*.bat
     mv $work_tree/$tools.zip $work_tree/$tools/$tools.zip

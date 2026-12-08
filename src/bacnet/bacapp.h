@@ -19,6 +19,7 @@
 #include "bacnet/bacaction.h"
 #include "bacnet/bacdest.h"
 #include "bacnet/bacint.h"
+#include "bacnet/baclog.h"
 #include "bacnet/bacstr.h"
 #include "bacnet/datetime.h"
 #include "bacnet/lighting.h"
@@ -29,6 +30,7 @@
 #include "bacnet/calendar_entry.h"
 #include "bacnet/special_event.h"
 #include "bacnet/channel_value.h"
+#include "bacnet/timer_value.h"
 #include "bacnet/secure_connect.h"
 
 #ifndef BACAPP_PRINT_ENABLED
@@ -66,7 +68,12 @@ typedef struct BACnet_Application_Data_Value {
     uint8_t context_tag; /* only used for context specific data */
     uint8_t tag; /* application tag data type */
     union {
-        /* NULL - not needed as it is encoded in the tag alone */
+#if defined(BACAPP_NULL)
+        /* no value needed because it is encoded in the tag alone */
+#endif
+#if defined(BACAPP_NO_VALUE)
+        /* no value needed because it is encoded in the tag alone */
+#endif
 #if defined(BACAPP_BOOLEAN)
         bool Boolean;
 #endif
@@ -169,6 +176,12 @@ typedef struct BACnet_Application_Data_Value {
 #if defined(BACAPP_CHANNEL_VALUE)
         BACNET_CHANNEL_VALUE Channel_Value;
 #endif
+#if defined(BACAPP_TIMER_VALUE)
+        BACNET_TIMER_STATE_CHANGE_VALUE Timer_Value;
+#endif
+#if defined(BACAPP_LOG_RECORD)
+        BACNET_LOG_RECORD Log_Record;
+#endif
 #if defined(BACAPP_SECURE_CONNECT)
         BACNET_SC_FAILED_CONNECTION_REQUEST SC_Failed_Req;
         BACNET_SC_HUB_FUNCTION_CONNECTION_STATUS SC_Hub_Function_Status;
@@ -219,6 +232,18 @@ typedef struct BACnet_Object_Property_Value {
     BACNET_APPLICATION_DATA_VALUE *value;
 } BACNET_OBJECT_PROPERTY_VALUE;
 
+struct BACnetDeviceObjectPropertyValue;
+typedef struct BACnetDeviceObjectPropertyValue {
+    BACNET_OBJECT_ID device_identifier;
+    BACNET_OBJECT_ID object_identifier;
+    BACNET_PROPERTY_ID property_identifier;
+    /* optional array index */
+    BACNET_ARRAY_INDEX property_array_index;
+    BACNET_APPLICATION_DATA_VALUE *value;
+    /* simple linked list */
+    struct BACnetDeviceObjectPropertyValue *next;
+} BACNET_DEVICE_OBJECT_PROPERTY_VALUE;
+
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
@@ -237,8 +262,34 @@ BACNET_STACK_EXPORT
 int bacapp_property_value_encode(
     uint8_t *apdu, const BACNET_PROPERTY_VALUE *value);
 BACNET_STACK_EXPORT
+int bacapp_property_value_context_encode(
+    uint8_t *apdu, uint8_t tag_number, const BACNET_PROPERTY_VALUE *value);
+BACNET_STACK_EXPORT
 int bacapp_property_value_decode(
     const uint8_t *apdu, uint32_t apdu_size, BACNET_PROPERTY_VALUE *value);
+BACNET_STACK_EXPORT
+int bacapp_object_property_value_decode(
+    const uint8_t *apdu,
+    uint32_t apdu_size,
+    BACNET_PROPERTY_VALUE *value,
+    BACNET_OBJECT_TYPE object_type);
+
+BACNET_STACK_EXPORT
+int bacapp_device_object_property_value_encode(
+    uint8_t *apdu, const BACNET_DEVICE_OBJECT_PROPERTY_VALUE *value);
+BACNET_STACK_EXPORT
+int bacapp_device_object_property_value_decode(
+    uint8_t *apdu,
+    uint32_t apdu_size,
+    BACNET_DEVICE_OBJECT_PROPERTY_VALUE *value);
+BACNET_STACK_EXPORT
+bool bacapp_device_object_property_value_same(
+    const BACNET_DEVICE_OBJECT_PROPERTY_VALUE *value1,
+    const BACNET_DEVICE_OBJECT_PROPERTY_VALUE *value2);
+BACNET_STACK_EXPORT
+void bacapp_device_object_property_value_copy(
+    BACNET_DEVICE_OBJECT_PROPERTY_VALUE *dest,
+    const BACNET_DEVICE_OBJECT_PROPERTY_VALUE *src);
 
 BACNET_STACK_EXPORT
 int bacapp_encode_data(
@@ -372,6 +423,10 @@ int bacapp_snprintf_value(
     char *str,
     size_t str_len,
     const BACNET_OBJECT_PROPERTY_VALUE *object_value);
+int bacapp_snprintf_octet_string(
+    char *str, size_t str_len, const BACNET_OCTET_STRING *value);
+int bacapp_snprintf_character_string(
+    char *str, size_t str_len, const BACNET_CHARACTER_STRING *value);
 
 BACNET_STACK_EXPORT
 bool bacapp_channel_value_copy(
