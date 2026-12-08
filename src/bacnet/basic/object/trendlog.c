@@ -262,14 +262,21 @@ int Trend_Log_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
     BACNET_CHARACTER_STRING char_string;
     TL_LOG_INFO *CurrentLog;
     uint8_t *apdu = NULL;
+    int log_index;
 
     if ((rpdata == NULL) || (rpdata->application_data == NULL) ||
         (rpdata->application_data_len == 0)) {
         return 0;
     }
     apdu = rpdata->application_data;
-    CurrentLog = &LogInfo[Trend_Log_Instance_To_Index(
-        rpdata->object_instance)]; /* Pin down which log to look at */
+    /* Pin down which log to look at */
+    log_index = Trend_Log_Instance_To_Index(rpdata->object_instance);
+    if (log_index >= MAX_TREND_LOGS) {
+        rpdata->error_class = ERROR_CLASS_OBJECT;
+        rpdata->error_code = ERROR_CODE_UNKNOWN_OBJECT;
+        return BACNET_STATUS_ERROR;
+    }
+    CurrentLog = &LogInfo[log_index]; /* Pin down which log to look at */
     switch (rpdata->object_property) {
         case PROP_OBJECT_IDENTIFIER:
             apdu_len = encode_application_object_id(
@@ -422,6 +429,11 @@ bool Trend_Log_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
 
     /* Pin down which log to look at */
     log_index = Trend_Log_Instance_To_Index(wp_data->object_instance);
+    if (log_index >= MAX_TREND_LOGS) {
+        wp_data->error_class = ERROR_CLASS_OBJECT;
+        wp_data->error_code = ERROR_CODE_UNKNOWN_OBJECT;
+        return false;
+    }
     CurrentLog = &LogInfo[log_index];
 
     /* decode the some of the request */
@@ -942,8 +954,20 @@ void TL_Local_Time_To_BAC(BACNET_DATE_TIME *bdatetime, bacnet_time_t seconds)
 
 #define TL_MAX_ENC 23 /* Maximum size of encoded log entry, see above */
 
+/**
+ * @brief Handle encoding for the options.
+ * @param apdu - Pointer to the buffer to encode into.
+ * @param pRequest - Pointer to the request data structure containing
+ * the request parameters.
+ * @return APDU length, which could be 0
+ */
 int rr_trend_log_encode(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
 {
+    int log_index = 0;
+
+    if (!pRequest) {
+        return 0;
+    }
     /* Initialise result flags to all false */
     bitstring_init(&pRequest->ResultFlags);
     bitstring_set_bit(&pRequest->ResultFlags, RESULT_FLAG_FIRST_ITEM, false);
@@ -951,12 +975,14 @@ int rr_trend_log_encode(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     bitstring_set_bit(&pRequest->ResultFlags, RESULT_FLAG_MORE_ITEMS, false);
     pRequest->ItemCount = 0; /* Start out with nothing */
 
-    /* Bail out now if nowt - should never happen for a Trend Log but ... */
-    if (LogInfo[Trend_Log_Instance_To_Index(pRequest->object_instance)]
-            .ulRecordCount == 0) {
-        return (0);
+    log_index = Trend_Log_Instance_To_Index(pRequest->object_instance);
+    if (log_index >= MAX_TREND_LOGS) {
+        return 0;
     }
-
+    /* Bail out now if nowt - should never happen for a Trend Log but ... */
+    if (LogInfo[log_index].ulRecordCount == 0) {
+        return 0;
+    }
     if ((pRequest->RequestType == RR_BY_POSITION) ||
         (pRequest->RequestType == RR_READ_ALL)) {
         return (TL_encode_by_position(apdu, pRequest));
@@ -967,12 +993,15 @@ int rr_trend_log_encode(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     return (TL_encode_by_time(apdu, pRequest));
 }
 
-/****************************************************************************
- * Handle encoding for the By Position and All options.                     *
- * Does All option by converting to a By Position request starting at index *
- * 1 and of maximum log size length.                                        *
- ****************************************************************************/
-
+/**
+ * @brief Handle encoding for the By Position and All options.
+ * @note Performs the All option by converting to a By Position
+ *  request starting at index 1 and of maximum log size length.
+ * @param apdu - Pointer to the buffer to encode into.
+ * @param pRequest - Pointer to the request data structure containing
+ * the request parameters.
+ * @return APDU length, which could be 0
+ */
 int TL_encode_by_position(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
 {
     int log_index = 0;
@@ -992,9 +1021,9 @@ int TL_encode_by_position(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     CurrentLog = &LogInfo[log_index];
     if (pRequest->RequestType == RR_READ_ALL) {
         /*
-         * Read all the list or as much as will fit in the buffer by selecting
-         * a range that covers the whole list and falling through to the next
-         * section of code
+         * Read all the list or as much as will fit in the buffer by
+         * selecting a range that covers the whole list and falling through
+         * to the next section of code
          */
         pRequest->Count = CurrentLog->ulRecordCount; /* Full list */
         pRequest->Range.RefIndex = 1; /* Starting at the beginning */
@@ -1030,9 +1059,14 @@ int TL_encode_by_position(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
 
     /* From here on in we only have a starting point and a positive count */
 
+    if ((pRequest->Range.RefIndex == 0) || (pRequest->Count <= 0)) {
+        /* list positions are numbered from 1, so there is nothing to
+           return for position 0 or for an empty range */
+        return (0);
+    }
     if (pRequest->Range.RefIndex >
-        CurrentLog->ulRecordCount) { /* Nothing to return as we are past the end
-                                      of the list */
+        CurrentLog->ulRecordCount) { /* Nothing to return as we are past the
+                                      end of the list */
         return (0);
     }
 
@@ -1048,8 +1082,8 @@ int TL_encode_by_position(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     while (uiIndex <= uiTarget) {
         if (uiRemaining < TL_MAX_ENC) {
             /*
-             * Can't fit any more in! We just set the result flag to say there
-             * was more and drop out of the loop early
+             * Can't fit any more in! We just set the result flag to say
+             * there was more and drop out of the loop early
              */
             bitstring_set_bit(
                 &pRequest->ResultFlags, RESULT_FLAG_MORE_ITEMS, true);
@@ -1077,13 +1111,17 @@ int TL_encode_by_position(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     return (iLen);
 }
 
-/****************************************************************************
- * Handle encoding for the By Sequence option.                              *
- * The fact that the buffer always has at least a single entry is used      *
- * implicetly in the following as we don't have to handle the case of an    *
- * empty buffer.                                                            *
- ****************************************************************************/
-
+/**
+ * @brief Handle encoding for the By Sequence option.
+ * @note The fact that the buffer always has at least
+ *  a single entry is used implicetly in the following
+ *  implementationas we don't have to handle the case
+ *  of an empty buffer.
+ * @param apdu - Pointer to the buffer to encode into.
+ * @param pRequest - Pointer to the request data structure containing
+ * the request parameters.
+ * @return APDU length, which could be 0
+ */
 int TL_encode_by_sequence(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
 {
     int log_index = 0;
@@ -1100,8 +1138,8 @@ int TL_encode_by_sequence(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
 
     uint32_t uiBegin = 0; /* Starting Sequence number for request */
     uint32_t uiEnd = 0; /* Ending Sequence number for request */
-    bool bWrapReq =
-        false; /* Has request sequence range spanned the max for uint32_t? */
+    bool bWrapReq = false; /* Has request sequence range spanned the max for
+                              uint32_t? */
     bool bWrapLog =
         false; /* Has log sequence range spanned the max for uint32_t? */
 
@@ -1131,7 +1169,8 @@ int TL_encode_by_sequence(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     }
 
     if ((bWrapReq == false) && (bWrapLog == false)) { /* Simple case no wraps */
-        /* If no overlap between request range and buffer contents bail out */
+        /* If no overlap between request range and buffer contents bail out
+         */
         if ((uiEnd < uiFirstSeq) ||
             (uiBegin > CurrentLog->ulTotalRecordCount)) {
             return (0);
@@ -1197,8 +1236,8 @@ int TL_encode_by_sequence(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     while (uiSequence != uiEnd + 1) {
         if (uiRemaining < TL_MAX_ENC) {
             /*
-             * Can't fit any more in! We just set the result flag to say there
-             * was more and drop out of the loop early
+             * Can't fit any more in! We just set the result flag to say
+             * there was more and drop out of the loop early
              */
             bitstring_set_bit(
                 &pRequest->ResultFlags, RESULT_FLAG_MORE_ITEMS, true);
@@ -1229,13 +1268,16 @@ int TL_encode_by_sequence(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     return (iLen);
 }
 
-/****************************************************************************
- * Handle encoding for the By Time option.                                  *
- * The fact that the buffer always has at least a single entry is used      *
- * implicetly in the following as we don't have to handle the case of an    *
- * empty buffer.                                                            *
- ****************************************************************************/
-
+/**
+ * @brief Handle encoding for the By Time option.
+ * @note The fact that the buffer always has at least a single entry
+ *  is used implicetly in the following implementationas we don't
+ *  have to handle the case of an empty buffer.
+ * @param apdu - Pointer to the buffer to encode into.
+ * @param pRequest - Pointer to the request data structure containing
+ * the request parameters.
+ * @return APDU length, which could be 0
+ */
 int TL_encode_by_time(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
 {
     int log_index = 0;
@@ -1272,9 +1314,8 @@ int TL_encode_by_time(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
         /* Start out with the sequence number for the last record */
         uiFirstSeq = CurrentLog->ulTotalRecordCount;
         for (;;) {
-            if (Logs[pRequest->object_instance]
-                    [(uiIndex + iCount) % TL_MAX_ENTRIES]
-                        .tTimeStamp < tRefTime) {
+            if (Logs[log_index][(uiIndex + iCount) % TL_MAX_ENTRIES]
+                    .tTimeStamp < tRefTime) {
                 break;
             }
 
@@ -1314,9 +1355,8 @@ int TL_encode_by_time(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
         uiFirstSeq =
             CurrentLog->ulTotalRecordCount - (CurrentLog->ulRecordCount - 1);
         for (;;) {
-            if (Logs[pRequest->object_instance]
-                    [(uiIndex + iCount) % TL_MAX_ENTRIES]
-                        .tTimeStamp > tRefTime) {
+            if (Logs[log_index][(uiIndex + iCount) % TL_MAX_ENTRIES]
+                    .tTimeStamp > tRefTime) {
                 break;
             }
 
@@ -1336,8 +1376,8 @@ int TL_encode_by_time(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     while (iCount != 0) {
         if (uiRemaining < TL_MAX_ENC) {
             /*
-             * Can't fit any more in! We just set the result flag to say there
-             * was more and drop out of the loop early
+             * Can't fit any more in! We just set the result flag to say
+             * there was more and drop out of the loop early
              */
             bitstring_set_bit(
                 &pRequest->ResultFlags, RESULT_FLAG_MORE_ITEMS, true);
@@ -1351,11 +1391,11 @@ int TL_encode_by_time(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
         uiLast = uiIndex; /* Record the last entry encoded */
         uiIndex++; /* and get ready for next one */
         pRequest->ItemCount++; /* Chalk up another one for the response count */
-        iCount--; /* And finally cross another one off the requested count */
+        iCount--; /* And finally cross another one off the requested count
+                   */
 
-        if (uiIndex >
-            CurrentLog
-                ->ulRecordCount) { /* Finish up if we hit the end of the log */
+        if (uiIndex > CurrentLog->ulRecordCount) { /* Finish up if we hit
+                                                      the end of the log */
             break;
         }
     }
@@ -1374,6 +1414,12 @@ int TL_encode_by_time(uint8_t *apdu, BACNET_READ_RANGE_DATA *pRequest)
     return (iLen);
 }
 
+/**
+ * @brief Encode a single log entry into the APDU buffer.
+ * @param apdu - Pointer to the buffer to encode into.
+ * @param iLog - Index of the log to encode from.
+ * @param iEntry - Index of the entry to encode (1 based).
+ */
 int TL_encode_entry(uint8_t *apdu, int iLog, int iEntry)
 {
     int iLen = 0;
@@ -1384,7 +1430,9 @@ int TL_encode_entry(uint8_t *apdu, int iLog, int iEntry)
 
     /* Convert from BACnet 1 based to 0 based array index and then
      * handle wrap around of the circular buffer */
-
+    if (iEntry < 1) {
+        return 0;
+    }
     if (LogInfo[iLog].ulRecordCount < TL_MAX_ENTRIES) {
         pSource = &Logs[iLog][(iEntry - 1) % TL_MAX_ENTRIES];
     } else {
@@ -1399,8 +1447,8 @@ int TL_encode_entry(uint8_t *apdu, int iLog, int iEntry)
 
     /* Next comes the actual entry with tag [1] */
     iLen += encode_opening_tag(&apdu[iLen], 1);
-    /* The data entry is tagged individually [0] - [10] to indicate which type
-     */
+    /* The data entry is tagged individually [0] - [10]
+       to indicate which type */
     switch (pSource->ucRecType) {
         case TL_TYPE_STATUS:
             /* Build bit string directly from the stored octet */
@@ -1536,26 +1584,26 @@ static int local_read_property(
     return (len);
 }
 
-/****************************************************************************
- * Attempt to fetch the logged property and store it in the Trend Log       *
- ****************************************************************************/
-
+/**
+ * @brief Attempt to fetch the logged property and store it in the Trend Log
+ * @param iLog - Index of the log to fetch the property for.
+ */
 static void TL_fetch_property(int iLog)
 {
-    uint8_t ValueBuf[MAX_APDU]; /* This is a big buffer in case someone selects
-                                   the device object list for example */
-    uint8_t StatusBuf[3]; /* Should be tag, bits unused in last octet and 1 byte
-                             of data */
+    /* This is a big buffer in case someone selects
+       the device object list for example */
+    uint8_t ValueBuf[MAX_APDU];
+    /* Should be tag, bits unused in last octet and 1 byte of data */
+    uint8_t StatusBuf[3];
     BACNET_ERROR_CLASS error_class = ERROR_CLASS_SERVICES;
     BACNET_ERROR_CODE error_code = ERROR_CODE_OTHER;
     int iLen;
     uint8_t ucCount;
     TL_LOG_INFO *CurrentLog;
     TL_DATA_REC TempRec;
-    uint8_t tag_number = 0;
-    uint32_t len_value_type = 0;
     BACNET_BIT_STRING TempBits;
     BACNET_UNSIGNED_INTEGER unsigned_value = 0;
+    BACNET_TAG tag = { 0 };
 
     CurrentLog = &LogInfo[iLog];
 
@@ -1574,44 +1622,50 @@ static void TL_fetch_property(int iLog)
         TempRec.ucRecType = TL_TYPE_ERROR;
     } else {
         /* Decode data returned and see if we can fit it into the log */
-        iLen =
-            decode_tag_number_and_value(ValueBuf, &tag_number, &len_value_type);
-        switch (tag_number) {
+        iLen = bacnet_tag_decode(ValueBuf, sizeof(ValueBuf), &tag);
+    }
+    if ((iLen > 0) && (tag.application)) {
+        switch (tag.number) {
             case BACNET_APPLICATION_TAG_NULL:
                 TempRec.ucRecType = TL_TYPE_NULL;
                 break;
 
             case BACNET_APPLICATION_TAG_BOOLEAN:
                 TempRec.ucRecType = TL_TYPE_BOOL;
-                TempRec.Datum.ucBoolean = decode_boolean(len_value_type);
+                TempRec.Datum.ucBoolean = decode_boolean(tag.len_value_type);
                 break;
 
             case BACNET_APPLICATION_TAG_UNSIGNED_INT:
                 TempRec.ucRecType = TL_TYPE_UNSIGN;
-                decode_unsigned(
-                    &ValueBuf[iLen], len_value_type, &unsigned_value);
+                bacnet_unsigned_decode(
+                    &ValueBuf[iLen], sizeof(ValueBuf) - iLen,
+                    tag.len_value_type, &unsigned_value);
                 TempRec.Datum.ulUValue = unsigned_value;
                 break;
 
             case BACNET_APPLICATION_TAG_SIGNED_INT:
                 TempRec.ucRecType = TL_TYPE_SIGN;
-                decode_signed(
-                    &ValueBuf[iLen], len_value_type, &TempRec.Datum.lSValue);
+                bacnet_signed_decode(
+                    &ValueBuf[iLen], sizeof(ValueBuf) - iLen,
+                    tag.len_value_type, &TempRec.Datum.lSValue);
                 break;
 
             case BACNET_APPLICATION_TAG_REAL:
                 TempRec.ucRecType = TL_TYPE_REAL;
-                decode_real_safe(
-                    &ValueBuf[iLen], len_value_type, &TempRec.Datum.fReal);
+                bacnet_real_decode(
+                    &ValueBuf[iLen], sizeof(ValueBuf) - iLen,
+                    tag.len_value_type, &TempRec.Datum.fReal);
                 break;
 
             case BACNET_APPLICATION_TAG_BIT_STRING:
                 TempRec.ucRecType = TL_TYPE_BITS;
-                decode_bitstring(&ValueBuf[iLen], len_value_type, &TempBits);
+                bacnet_bitstring_decode(
+                    &ValueBuf[iLen], sizeof(ValueBuf) - iLen,
+                    tag.len_value_type, &TempBits);
                 /* We truncate any bitstrings at 32 bits to conserve space */
                 if (bitstring_bits_used(&TempBits) < 32) {
-                    /* Store the bytes used and the bits free in the last byte
-                     */
+                    /* Store the bytes used and the bits free
+                       in the last byte */
                     TempRec.Datum.Bits.ucLen = bitstring_bytes_used(&TempBits)
                         << 4;
                     TempRec.Datum.Bits.ucLen |=
@@ -1634,8 +1688,9 @@ static void TL_fetch_property(int iLog)
 
             case BACNET_APPLICATION_TAG_ENUMERATED:
                 TempRec.ucRecType = TL_TYPE_ENUM;
-                decode_enumerated(
-                    &ValueBuf[iLen], len_value_type, &TempRec.Datum.ulEnum);
+                bacnet_enumerated_decode(
+                    &ValueBuf[iLen], sizeof(ValueBuf) - iLen,
+                    tag.len_value_type, &TempRec.Datum.ulEnum);
                 break;
 
             default:
@@ -1646,12 +1701,22 @@ static void TL_fetch_property(int iLog)
                 break;
         }
         /* Finally insert the status flags into the record */
-        iLen = decode_tag_number_and_value(
-            StatusBuf, &tag_number, &len_value_type);
-        decode_bitstring(&StatusBuf[iLen], len_value_type, &TempBits);
-        TempRec.ucStatus = 128 | bitstring_octet(&TempBits, 0);
+        iLen = bacnet_bitstring_application_decode(
+            StatusBuf, sizeof(StatusBuf), &TempBits);
+        if (iLen > 0) {
+            TempRec.ucStatus = 128 | bitstring_octet(&TempBits, 0);
+        } else {
+            /* If we couldn't decode the status flags, just set the bit to
+             * say they are not present */
+            TempRec.ucStatus = 0;
+        }
+    } else {
+        /* We couldn't decode the value, so we will just log an error with
+         * the error code for the value read attempt */
+        TempRec.Datum.Error.usClass = ERROR_CLASS_SERVICES;
+        TempRec.Datum.Error.usCode = ERROR_CODE_OTHER;
+        TempRec.ucRecType = TL_TYPE_ERROR;
     }
-
     Logs[iLog][CurrentLog->iIndex++] = TempRec;
     if (CurrentLog->iIndex >= TL_MAX_ENTRIES) {
         CurrentLog->iIndex = 0;
@@ -1664,10 +1729,10 @@ static void TL_fetch_property(int iLog)
     }
 }
 
-/****************************************************************************
- * Check each log to see if any data needs to be recorded.                  *
- ****************************************************************************/
-
+/**
+ * @brief Check each log to see if any data needs to be recorded.
+ * @param uSeconds - Number of seconds since last called (not used).
+ */
 void trend_log_timer(uint16_t uSeconds)
 {
     TL_LOG_INFO *CurrentLog = NULL;
@@ -1685,31 +1750,34 @@ void trend_log_timer(uint16_t uSeconds)
                  * aligned or not.
                  */
                 if (CurrentLog->bAlignIntervals == true) {
-                    /* Aligned logging so use the combination of the interval
-                     * and the offset to decide when to log. Also log a reading
-                     * if more than interval time has elapsed since last reading
-                     * to ensure we don't miss a reading if we aren't called at
-                     * the precise second when the match occurs.
+                    /* Aligned logging so use the combination of the
+                     * interval and the offset to decide when to log. Also
+                     * log a reading if more than interval time has elapsed
+                     * since last reading to ensure we don't miss a reading
+                     * if we aren't called at the precise second when the
+                     * match occurs.
                      */
-                    /*                if(((tNow % CurrentLog->ulLogInterval) >=
-                     * (CurrentLog->ulIntervalOffset %
+                    /*                if(((tNow % CurrentLog->ulLogInterval)
+                     * >= (CurrentLog->ulIntervalOffset %
                      * CurrentLog->ulLogInterval)) && */
-                    /*                   ((tNow - CurrentLog->tLastDataTime) >=
-                     * CurrentLog->ulLogInterval)) { */
+                    /*                   ((tNow - CurrentLog->tLastDataTime)
+                     * >= CurrentLog->ulLogInterval)) { */
                     if ((tNow % CurrentLog->ulLogInterval) ==
                         (CurrentLog->ulIntervalOffset %
                          CurrentLog->ulLogInterval)) {
-                        /* Record value if time synchronised trigger condition
-                         * is met and at least one period has elapsed.
+                        /* Record value if time synchronised trigger
+                         * condition is met and at least one period has
+                         * elapsed.
                          */
                         TL_fetch_property(iCount);
                     } else if (
                         (tNow - CurrentLog->tLastDataTime) >
                         CurrentLog->ulLogInterval) {
                         /* Also record value if we have waited more than a
-                         * period since the last reading. This ensures we take a
-                         * reading as soon as possible after a power down if we
-                         * have been off for more than a single period.
+                         * period since the last reading. This ensures we
+                         * take a reading as soon as possible after a power
+                         * down if we have been off for more than a single
+                         * period.
                          */
                         TL_fetch_property(iCount);
                     }
@@ -1717,12 +1785,11 @@ void trend_log_timer(uint16_t uSeconds)
                     ((tNow - CurrentLog->tLastDataTime) >=
                      CurrentLog->ulLogInterval) ||
                     (CurrentLog->bTrigger == true)) {
-                    /* If not aligned take a reading when we have either waited
-                     * long enough or a trigger is set.
+                    /* If not aligned take a reading when we have either
+                     * waited long enough or a trigger is set.
                      */
                     TL_fetch_property(iCount);
                 }
-
                 CurrentLog->bTrigger = false; /* Clear this every time */
             } else if (CurrentLog->LoggingType == LOGGING_TYPE_TRIGGERED) {
                 /* Triggered logs take a reading when the trigger is set and

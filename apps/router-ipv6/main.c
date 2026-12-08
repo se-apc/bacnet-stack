@@ -22,7 +22,8 @@
 #include "bacnet/npdu.h"
 #include "bacnet/apdu.h"
 #include "bacnet/version.h"
-/* some demo modules we use */
+/* some basic modules we use */
+#include "bacnet/basic/sys/filename.h"
 #include "bacnet/basic/sys/debug.h"
 #include "bacnet/basic/tsm/tsm.h"
 #include "bacnet/basic/binding/address.h"
@@ -346,6 +347,7 @@ static void send_i_am_router_to_network(uint16_t snet, uint16_t net)
     int len = 0;
     DNET *port = NULL;
     DNET *dnet = NULL;
+    bool buffer_full = false;
 
     datalink_get_broadcast_address(&dest);
     npdu_encode_npdu_network(
@@ -369,15 +371,29 @@ static void send_i_am_router_to_network(uint16_t snet, uint16_t net)
         port = Router_Table_Head;
         while (port != NULL) {
             if (port->net != snet) {
-                debug_printf("%u,", port->net);
+                if ((pdu_len + 2) > (int)sizeof(Tx_Buffer)) {
+                    debug_printf("I-Am-Router-To-Network truncated - "
+                                 "Tx_Buffer full\n");
+                    break;
+                }
+                debug_fprintf(stderr, "%u,", port->net);
                 len = encode_unsigned16(&Tx_Buffer[pdu_len], port->net);
                 pdu_len += len;
                 dnet = port->dnets;
                 while (dnet != NULL) {
-                    debug_printf("%u,", dnet->net);
+                    if ((pdu_len + 2) > (int)sizeof(Tx_Buffer)) {
+                        debug_printf("I-Am-Router-To-Network truncated - "
+                                     "Tx_Buffer full\n");
+                        buffer_full = true;
+                        break;
+                    }
+                    debug_fprintf(stderr, "%u,", dnet->net);
                     len = encode_unsigned16(&Tx_Buffer[pdu_len], dnet->net);
                     pdu_len += len;
                     dnet = dnet->next;
+                }
+                if (buffer_full) {
+                    break;
                 }
             }
             port = port->next;
@@ -638,9 +654,7 @@ static void network_control_handler(
     uint8_t *npdu,
     uint16_t npdu_len)
 {
-    uint16_t npdu_offset = 0;
     uint16_t dnet = 0;
-    uint16_t len = 0;
     const char *msg_name = NULL;
 
     msg_name = bactext_network_layer_msg_name(npdu_data->network_message_type);
@@ -652,19 +666,8 @@ static void network_control_handler(
             break;
         case NETWORK_MESSAGE_I_AM_ROUTER_TO_NETWORK:
             /* add its DNETs to our routing table */
-            fprintf(stderr, "for Networks: ");
-            len = 2;
-            while (npdu_len >= len) {
-                len = decode_unsigned16(&npdu[npdu_offset], &dnet);
-                fprintf(stderr, "%hu", dnet);
-                dnet_add(snet, dnet, src);
-                npdu_len -= len;
-                npdu_offset += len;
-                if (npdu_len) {
-                    fprintf(stderr, ", ");
-                }
-            }
-            fprintf(stderr, ".\n");
+            npdu_i_am_router_to_network_process(
+                snet, src, npdu, npdu_len, dnet_add);
             break;
         case NETWORK_MESSAGE_I_COULD_BE_ROUTER_TO_NETWORK:
             /* Do nothing, same as previous case. */
@@ -709,32 +712,10 @@ static void network_control_handler(
         case NETWORK_MESSAGE_INIT_RT_TABLE:
             /* If sent with Number of Ports == 0, we respond with
              * NETWORK_MESSAGE_INIT_RT_TABLE_ACK and a list of all our
-             * reachable networks.
-             */
-            if (npdu_len > 0) {
-                /* If Number of Ports is 0, broadcast our "full" table */
-                if (npdu[0] == 0) {
-                    send_initialize_routing_table_ack(snet, NULL);
-                } else {
-                    /* they sent us a list */
-                    int net_count = npdu[0];
-                    while (net_count--) {
-                        int i = 1;
-                        /* DNET */
-                        decode_unsigned16(&npdu[i], &dnet);
-                        /* update routing table */
-                        dnet_add(snet, dnet, src);
-                        if (npdu[i + 3] > 0) {
-                            /* find next NET value */
-                            i = npdu[i + 3] + 4;
-                        } else {
-                            i += 4;
-                        }
-                    }
-                    send_initialize_routing_table_ack(snet, NULL);
-                }
-                break;
-            }
+             * reachable networks. */
+            npdu_init_routing_table_process(
+                snet, src, npdu, npdu_len, dnet_add);
+            send_initialize_routing_table_ack(snet, NULL);
             break;
         case NETWORK_MESSAGE_INIT_RT_TABLE_ACK:
             /* Do nothing with the routing table info, since don't support
@@ -790,6 +771,46 @@ static void routed_src_address(
 }
 
 /**
+ * @brief Encode a routed APDU into the provided PDU buffer
+ * @param pdu[out] The buffer to hold the encoded PDU
+ * @param dest[in] The destination BACNET_ADDRESS
+ * @param src[in] The source BACNET_ADDRESS
+ * @param npdu[in] The NPDU data to encode
+ * @param apdu[in] The APDU data to encode
+ * @param apdu_len[in] The length of the APDU data
+ * @return The total length of the encoded PDU, or 0 on error
+ */
+static int routed_npdu_apdu_encode(
+    uint8_t *pdu,
+    BACNET_ADDRESS *dest,
+    BACNET_ADDRESS *src,
+    const BACNET_NPDU_DATA *npdu,
+    uint8_t *apdu,
+    uint16_t apdu_len)
+{
+    int npdu_len = 0;
+
+    npdu_len = npdu_encode_pdu(pdu, dest, src, npdu);
+    if (npdu_len <= 0) {
+        return 0;
+    }
+    if ((npdu_len + apdu_len) > sizeof(Tx_Buffer)) {
+        /* can't send, message too big */
+        fprintf(
+            stderr,
+            "Dropping oversized routed APDU: "
+            "npdu_len=%d apdu_len=%u tx=%lu\n",
+            npdu_len, (unsigned)apdu_len, (unsigned long)sizeof(Tx_Buffer));
+        return 0;
+    }
+    if (apdu && (apdu_len > 0)) {
+        memmove(&pdu[npdu_len], apdu, apdu_len);
+    }
+
+    return npdu_len + apdu_len;
+}
+
+/**
  * If a BACnet NPDU is received with NPCI indicating that the message
  * should be relayed by virtue of the presence of a non-broadcast
  * DNET, the router shall search its routing table for the indicated
@@ -840,19 +861,19 @@ static void routed_apdu_handler(
         npdu->hop_count--;
         routed_src_address(&router_src, snet, src);
         /* encode both source and destination for broadcast */
-        npdu_len =
-            npdu_encode_pdu(&Tx_Buffer[0], &local_dest, &router_src, npdu);
-        memmove(&Tx_Buffer[npdu_len], apdu, apdu_len);
-        /* send to my other ports */
-        debug_printf("Routing a BROADCAST from %u\n", (unsigned)snet);
-        port = Router_Table_Head;
-        while (port != NULL) {
-            if (port->net != snet) {
-                datalink_send_pdu(
-                    port->net, &local_dest, npdu, &Tx_Buffer[0],
-                    npdu_len + apdu_len);
+        npdu_len = routed_npdu_apdu_encode(
+            &Tx_Buffer[0], &local_dest, &router_src, npdu, apdu, apdu_len);
+        if (npdu_len > 0) {
+            /* send to my other ports */
+            debug_printf("Routing a BROADCAST from %u\n", (unsigned)snet);
+            port = Router_Table_Head;
+            while (port != NULL) {
+                if (port->net != snet) {
+                    datalink_send_pdu(
+                        port->net, &local_dest, npdu, &Tx_Buffer[0], npdu_len);
+                }
+                port = port->next;
             }
-            port = port->next;
         }
         return;
     }
@@ -873,12 +894,12 @@ static void routed_apdu_handler(
             local_dest.net = 0;
             npdu->hop_count--;
             routed_src_address(&router_src, snet, src);
-            npdu_len =
-                npdu_encode_pdu(&Tx_Buffer[0], &local_dest, &router_src, npdu);
-            memmove(&Tx_Buffer[npdu_len], apdu, apdu_len);
-            datalink_send_pdu(
-                port->net, &local_dest, npdu, &Tx_Buffer[0],
-                npdu_len + apdu_len);
+            npdu_len = routed_npdu_apdu_encode(
+                &Tx_Buffer[0], &local_dest, &router_src, npdu, apdu, apdu_len);
+            if (npdu_len > 0) {
+                datalink_send_pdu(
+                    port->net, &local_dest, npdu, &Tx_Buffer[0], npdu_len);
+            }
         } else {
             debug_printf(
                 "Routing to another Router %u\n", (unsigned)remote_dest.net);
@@ -891,12 +912,12 @@ static void routed_apdu_handler(
                 discarded. */
             npdu->hop_count--;
             routed_src_address(&router_src, snet, src);
-            npdu_len =
-                npdu_encode_pdu(&Tx_Buffer[0], &remote_dest, &router_src, npdu);
-            memmove(&Tx_Buffer[npdu_len], apdu, apdu_len);
-            datalink_send_pdu(
-                port->net, &remote_dest, npdu, &Tx_Buffer[0],
-                npdu_len + apdu_len);
+            npdu_len = routed_npdu_apdu_encode(
+                &Tx_Buffer[0], &remote_dest, &router_src, npdu, apdu, apdu_len);
+            if (npdu_len > 0) {
+                datalink_send_pdu(
+                    port->net, &remote_dest, npdu, &Tx_Buffer[0], npdu_len);
+            }
         }
     } else if (dest->net) {
         debug_printf("Routing to Unknown Route %u\n", (unsigned)dest->net);
@@ -905,16 +926,18 @@ static void routed_apdu_handler(
         npdu->hop_count--;
         /* encode both source and destination */
         routed_src_address(&router_src, snet, src);
-        npdu_len = npdu_encode_pdu(&Tx_Buffer[0], dest, &router_src, npdu);
-        memmove(&Tx_Buffer[npdu_len], apdu, apdu_len);
-        /* send to all other ports */
-        port = Router_Table_Head;
-        while (port != NULL) {
-            if (port->net != snet) {
-                datalink_send_pdu(
-                    port->net, dest, npdu, &Tx_Buffer[0], npdu_len + apdu_len);
+        npdu_len = routed_npdu_apdu_encode(
+            &Tx_Buffer[0], dest, &router_src, npdu, apdu, apdu_len);
+        if (npdu_len > 0) {
+            /* send to all other ports */
+            port = Router_Table_Head;
+            while (port != NULL) {
+                if (port->net != snet) {
+                    datalink_send_pdu(
+                        port->net, dest, npdu, &Tx_Buffer[0], npdu_len);
+                }
+                port = port->next;
             }
-            port = port->next;
         }
         /*  If the next router is unknown, an attempt shall be made to
             identify it using a Who-Is-Router-To-Network message. */
@@ -947,9 +970,13 @@ static void my_routing_npdu_handler(
 
     if (!pdu) {
         /* no packet */
-    } else {
-        protocol_version = pdu[0];
+        return;
     }
+    if (pdu_len == 0) {
+        /* empty packet */
+        return;
+    }
+    protocol_version = pdu[0];
     if (protocol_version == BACNET_PROTOCOL_VERSION) {
         apdu_offset = bacnet_npdu_decode(pdu, pdu_len, &dest, src, &npdu_data);
         if (apdu_offset <= 0) {
@@ -1138,11 +1165,23 @@ static void control_c_hooks(void)
  */
 int main(int argc, char *argv[])
 {
+    const char *filename;
     BACNET_ADDRESS src = { 0 }; /* address where message came from */
     uint16_t pdu_len = 0;
     time_t last_seconds = 0;
     time_t current_seconds = 0;
     uint32_t elapsed_seconds = 0;
+
+    filename = filename_remove_path(argv[0]);
+    if ((argc > 1) && (strcmp(argv[1], "--version") == 0)) {
+        printf("%s %s\n", filename, BACNET_VERSION_TEXT);
+        printf("Copyright (C) 2016 by Steve Karg.\n"
+               "This is free software; see the source for copying "
+               "conditions.\n"
+               "There is NO warranty; not even for MERCHANTABILITY or\n"
+               "FITNESS FOR A PARTICULAR PURPOSE.\n");
+        return 0;
+    }
 
     printf("BACnet Simple IP to IPv6 Router Demo\n");
     printf("BACnet Stack Version %s\n", BACnet_Version);

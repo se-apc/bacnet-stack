@@ -1,6 +1,6 @@
 /**
  * @file
- * @brief Function for filename manipulation
+ * @brief Function for filename and path manipulation and validation
  * @author Steve Karg <skarg@users.sourceforge.net>
  * @date 2007
  * @copyright SPDX-License-Identifier: GPL-2.0-or-later WITH GCC-exception-2.0
@@ -9,6 +9,11 @@
 #include <string.h>
 #include "bacnet/basic/sys/filename.h"
 
+/**
+ * @brief Remove path from filename
+ * @param filename_in - input filename with path
+ * @return filename without path
+ */
 const char *filename_remove_path(const char *filename_in)
 {
     const char *filename_out = filename_in;

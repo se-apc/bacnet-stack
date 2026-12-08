@@ -40,6 +40,7 @@ struct object_data {
     uint8_t Reliability;
     const char *Object_Name;
     OS_Keylist Zone_Members;
+    void *Context;
 };
 /* Key List for storing the object data sorted by instance number  */
 static OS_Keylist Object_List;
@@ -209,8 +210,8 @@ bool Life_Safety_Zone_Object_Name(
                 characterstring_init_ansi(object_name, pObject->Object_Name);
         } else {
             snprintf(
-                name_text, sizeof(name_text), "LIFE-SAFETY-ZONE-%u",
-                object_instance);
+                name_text, sizeof(name_text), "LIFE-SAFETY-ZONE-%lu",
+                (unsigned long)object_instance);
             status = characterstring_init_ansi(object_name, name_text);
         }
     }
@@ -512,6 +513,7 @@ bool Life_Safety_Zone_Members_Add(
     const BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE *data)
 {
     bool status = false;
+    int index = -1;
     BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE *entry;
     struct object_data *pObject;
 
@@ -524,10 +526,27 @@ bool Life_Safety_Zone_Members_Add(
         return false;
     }
     memcpy(entry, data, sizeof(BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE));
-    status = Keylist_Data_Add(
+    index = Keylist_Data_Add(
         pObject->Zone_Members, Keylist_Count(pObject->Zone_Members), entry);
+    if (index >= 0) {
+        status = true;
+    } else {
+        free(entry);
+    }
 
     return status;
+}
+
+/**
+ * @brief Free a list and all of its element data
+ * @param list - keylist to free
+ */
+static void Life_Safety_Zone_Members_List_Delete(OS_Keylist list)
+{
+    if (list) {
+        Keylist_Data_Free(list);
+        Keylist_Delete(list);
+    }
 }
 
 /**
@@ -555,26 +574,72 @@ static bool Life_Safety_Zone_Members_Write(BACNET_WRITE_PROPERTY_DATA *wp_data)
     int len = 0, apdu_len = 0, apdu_size = 0;
     const uint8_t *apdu = NULL;
     BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE data = { 0 };
+    struct object_data *pObject;
+    OS_Keylist members = NULL;
+    BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE *entry = NULL;
+    int index = -1;
 
     if (wp_data == NULL) {
         return false;
     }
-    /* empty the list */
-    Life_Safety_Zone_Members_Clear(wp_data->object_instance);
+    pObject = Keylist_Data(Object_List, wp_data->object_instance);
+    if (!pObject) {
+        wp_data->error_class = ERROR_CLASS_OBJECT;
+        wp_data->error_code = ERROR_CODE_UNKNOWN_OBJECT;
+        return false;
+    }
+    members = Keylist_Create();
+    if (!members) {
+        wp_data->error_class = ERROR_CLASS_RESOURCES;
+        wp_data->error_code = ERROR_CODE_NO_SPACE_TO_WRITE_PROPERTY;
+        return false;
+    }
     apdu = wp_data->application_data;
     apdu_size = wp_data->application_data_len;
-    /* decode all packed */
+    /* First pass: validate full payload and enforce forward progress. */
     while (apdu_len < apdu_size) {
         len = bacnet_device_object_property_reference_decode(
-            apdu, apdu_size - apdu_len, &data);
-        if (len < 0) {
+            &apdu[apdu_len], apdu_size - apdu_len, NULL);
+        if (len <= 0) {
             wp_data->error_class = ERROR_CLASS_PROPERTY;
             wp_data->error_code = ERROR_CODE_INVALID_DATA_TYPE;
+            Life_Safety_Zone_Members_List_Delete(members);
             return false;
         }
-        Life_Safety_Zone_Members_Add(wp_data->object_instance, &data);
         apdu_len += len;
     }
+    /* Second pass: decode and stage members in temporary list. */
+    apdu_len = 0;
+    while (apdu_len < apdu_size) {
+        len = bacnet_device_object_property_reference_decode(
+            &apdu[apdu_len], apdu_size - apdu_len, &data);
+        if (len <= 0) {
+            wp_data->error_class = ERROR_CLASS_PROPERTY;
+            wp_data->error_code = ERROR_CODE_INVALID_DATA_TYPE;
+            Life_Safety_Zone_Members_List_Delete(members);
+            return false;
+        }
+        entry = calloc(1, sizeof(BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE));
+        if (!entry) {
+            wp_data->error_class = ERROR_CLASS_RESOURCES;
+            wp_data->error_code = ERROR_CODE_NO_SPACE_TO_WRITE_PROPERTY;
+            Life_Safety_Zone_Members_List_Delete(members);
+            return false;
+        }
+        memcpy(entry, &data, sizeof(BACNET_DEVICE_OBJECT_PROPERTY_REFERENCE));
+        index = Keylist_Data_Add(members, Keylist_Count(members), entry);
+        if (index < 0) {
+            free(entry);
+            wp_data->error_class = ERROR_CLASS_RESOURCES;
+            wp_data->error_code = ERROR_CODE_NO_SPACE_TO_WRITE_PROPERTY;
+            Life_Safety_Zone_Members_List_Delete(members);
+            return false;
+        }
+        apdu_len += len;
+    }
+    /* Commit new list only after full payload validates and stages. */
+    Life_Safety_Zone_Members_List_Delete(pObject->Zone_Members);
+    pObject->Zone_Members = members;
 
     return true;
 }
@@ -705,9 +770,14 @@ int Life_Safety_Zone_Read_Property(BACNET_READ_PROPERTY_DATA *rpdata)
             apdu_len = encode_application_enumerated(&apdu[0], mode);
             break;
         case PROP_ACCEPTED_MODES:
-            for (mode = MIN_LIFE_SAFETY_MODE; mode < MAX_LIFE_SAFETY_MODE;
-                 mode++) {
-                len = encode_application_enumerated(&apdu[apdu_len], mode);
+            for (mode = 0; mode < LIFE_SAFETY_MODE_RESERVED_MIN; mode++) {
+                len = bacnet_enumerated_application_encode(
+                    &apdu[apdu_len], apdu_size - apdu_len, mode);
+                if (len <= 0) {
+                    rpdata->error_code =
+                        ERROR_CODE_ABORT_SEGMENTATION_NOT_SUPPORTED;
+                    return BACNET_STATUS_ABORT;
+                }
                 apdu_len += len;
             }
             break;
@@ -745,22 +815,28 @@ bool Life_Safety_Zone_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
     int len = 0;
     BACNET_APPLICATION_DATA_VALUE value = { 0 };
 
-    /* decode the some of the request */
-    len = bacapp_decode_application_data(
-        wp_data->application_data, wp_data->application_data_len, &value);
-    /* FIXME: len < application_data_len: more data? */
-    if (len < 0) {
-        /* error while decoding - a value larger than we can handle */
-        wp_data->error_class = ERROR_CLASS_PROPERTY;
-        wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
+    /* Valid data? */
+    if (wp_data == NULL) {
         return false;
+    }
+    if (wp_data->object_property != PROP_ZONE_MEMBERS) {
+        /* decode the some of the request */
+        len = bacapp_decode_application_data(
+            wp_data->application_data, wp_data->application_data_len, &value);
+        /* FIXME: len < application_data_len: more data? */
+        if (len < 0) {
+            /* error while decoding - a value larger than we can handle */
+            wp_data->error_class = ERROR_CLASS_PROPERTY;
+            wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
+            return false;
+        }
     }
     switch (wp_data->object_property) {
         case PROP_MODE:
             status = write_property_type_valid(
                 wp_data, &value, BACNET_APPLICATION_TAG_ENUMERATED);
             if (status) {
-                if (value.type.Enumerated <= MAX_LIFE_SAFETY_MODE) {
+                if (value.type.Enumerated <= LIFE_SAFETY_MODE_PROPRIETARY_MAX) {
                     Life_Safety_Zone_Mode_Set(
                         wp_data->object_instance,
                         (BACNET_LIFE_SAFETY_MODE)value.type.Enumerated);
@@ -846,6 +922,38 @@ bool Life_Safety_Zone_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
 }
 
 /**
+ * @brief Set the context used with a specific object instance
+ * @param object_instance [in] BACnet object instance number
+ * @param context [in] pointer to the context
+ */
+void *Life_Safety_Zone_Context_Get(uint32_t object_instance)
+{
+    struct object_data *pObject;
+
+    pObject = Keylist_Data(Object_List, object_instance);
+    if (pObject) {
+        return pObject->Context;
+    }
+
+    return NULL;
+}
+
+/**
+ * @brief Set the context used with a specific object instance
+ * @param object_instance [in] BACnet object instance number
+ * @param context [in] pointer to the context
+ */
+void Life_Safety_Zone_Context_Set(uint32_t object_instance, void *context)
+{
+    struct object_data *pObject;
+
+    pObject = Keylist_Data(Object_List, object_instance);
+    if (pObject) {
+        pObject->Context = context;
+    }
+}
+
+/**
  * @brief Creates an object and initialize its properties to defaults
  * @param object_instance - object-instance number of the object
  * @return the object-instance that was created, or BACNET_MAX_INSTANCE
@@ -855,6 +963,9 @@ uint32_t Life_Safety_Zone_Create(uint32_t object_instance)
     struct object_data *pObject = NULL;
     int index = 0;
 
+    if (!Object_List) {
+        Object_List = Keylist_Create();
+    }
     if (object_instance > BACNET_MAX_INSTANCE) {
         return BACNET_MAX_INSTANCE;
     } else if (object_instance == BACNET_MAX_INSTANCE) {

@@ -27,7 +27,8 @@ set(ZTST_DIR "${TST_DIR}/ztest/src")
 add_compile_definitions(
     BIG_ENDIAN=0
     CONFIG_ZTEST=1
-    BACDL_BSC
+    BACDL_BSC=1
+    BACNET_STACK_DEPRECATED_DISABLE=1
     BSC_CONF_HUB_FUNCTION_CONNECTIONS_NUM=4
     BSC_CONF_NODE_SWITCH_CONNECTIONS_NUM=4
     BSC_CONF_WSURL_MAX_LEN=128
@@ -44,7 +45,7 @@ include_directories(
 if(ZEPHYR_BASE)
   message(FATAL_ERROR "ZEPHYR_BASE env variable defined. Use zephyr/CMakeLists.txt for Zephyr build")
 elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
-  message(STATUS "BACNet/SC socket test: building for linux")
+  message(STATUS "BACnet/SC socket test: building for linux")
   set(BACNET_PORT_DIRECTORY_PATH ${CMAKE_CURRENT_LIST_DIR}/ports/linux)
   find_package(libwebsockets CONFIG REQUIRED)
   include_directories(${LIBWEBSOCKETS_INCLUDE_DIRS})
@@ -57,53 +58,7 @@ elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
     ${PORTS_DIR}/linux/bsc-event.c
     ${PORTS_DIR}/linux/mstimer-init.c
     ${PORTS_DIR}/linux/datetime-init.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bsc-util.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bvlc-sc.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bsc-socket.c
-    ${SRC_DIR}/bacnet/basic/object/bacfile.c
-    ${SRC_DIR}/bacnet/basic/object/netport.c
-    ${SRC_DIR}/bacnet/basic/object/sc_netport.c
-    ${SRC_DIR}/bacnet/basic/sys/bigend.c
-    ${SRC_DIR}/bacnet/basic/sys/days.c
-    ${SRC_DIR}/bacnet/basic/sys/debug.c
-    ${SRC_DIR}/bacnet/basic/sys/fifo.c
-    ${SRC_DIR}/bacnet/basic/sys/keylist.c
-    ${SRC_DIR}/bacnet/basic/sys/mstimer.c
-    ${SRC_DIR}/bacnet/access_rule.c
-    ${SRC_DIR}/bacnet/arf.c
-    ${SRC_DIR}/bacnet/bacaction.c
-    ${SRC_DIR}/bacnet/bacapp.c
-    ${SRC_DIR}/bacnet/bacaddr.c
-    ${SRC_DIR}/bacnet/bacdcode.c
-    ${SRC_DIR}/bacnet/bacdest.c
-    ${SRC_DIR}/bacnet/bacdevobjpropref.c
-    ${SRC_DIR}/bacnet/bacerror.c
-    ${SRC_DIR}/bacnet/bacint.c
-    ${SRC_DIR}/bacnet/bacreal.c
-    ${SRC_DIR}/bacnet/bacstr.c
-    ${SRC_DIR}/bacnet/bactext.c
-    ${SRC_DIR}/bacnet/bactimevalue.c
-    ${SRC_DIR}/bacnet/calendar_entry.c
-    ${SRC_DIR}/bacnet/dailyschedule.c
-    ${SRC_DIR}/bacnet/datetime.c
-    ${SRC_DIR}/bacnet/dcc.c
-    ${SRC_DIR}/bacnet/hostnport.c
-    ${SRC_DIR}/bacnet/indtext.c
-    ${SRC_DIR}/bacnet/lighting.c
-    ${SRC_DIR}/bacnet/npdu.c
-    ${SRC_DIR}/bacnet/proplist.c
-    ${SRC_DIR}/bacnet/special_event.c
-    ${SRC_DIR}/bacnet/channel_value.c
-    ${SRC_DIR}/bacnet/secure_connect.c
-    ${SRC_DIR}/bacnet/timestamp.c
-    ${SRC_DIR}/bacnet/weeklyschedule.c
-    ${SRC_DIR}/bacnet/wp.c
-    # Test and test library files
-    ${TST_DIR}/bacnet/basic/object/test/device_mock.c
-    ./src/main.c
-    ${ZTST_DIR}/ztest_mock.c
-    ${ZTST_DIR}/ztest.c
-    )
+  )
   target_link_libraries(${PROJECT_NAME}
                         ${LIBWEBSOCKETS_LIBRARIES}
     )
@@ -111,7 +66,7 @@ elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
     -Wno-language-extension-token
     )
 elseif(WIN32)
-  message(STATUS "BACNet/SC socket test: building for win32")
+  message(STATUS "BACnet/SC socket test: building for win32")
   set(BACNET_PORT_DIRECTORY_PATH ${CMAKE_CURRENT_LIST_DIR}/ports/win32)
   add_compile_definitions(BACNET_PORT=win32)
   add_compile_definitions(BACNET_STACK_STATIC_DEFINE)
@@ -126,53 +81,7 @@ elseif(WIN32)
     ${PORTS_DIR}/win32/bsc-event.c
     ${PORTS_DIR}/win32/mstimer-init.c
     ${PORTS_DIR}/win32/datetime-init.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bsc-util.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bvlc-sc.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bsc-socket.c
-    ${SRC_DIR}/bacnet/basic/object/bacfile.c
-    ${SRC_DIR}/bacnet/basic/object/netport.c
-    ${SRC_DIR}/bacnet/basic/object/sc_netport.c
-    ${SRC_DIR}/bacnet/basic/sys/bigend.c
-    ${SRC_DIR}/bacnet/basic/sys/days.c
-    ${SRC_DIR}/bacnet/basic/sys/debug.c
-    ${SRC_DIR}/bacnet/basic/sys/fifo.c
-    ${SRC_DIR}/bacnet/basic/sys/keylist.c
-    ${SRC_DIR}/bacnet/basic/sys/mstimer.c
-    ${SRC_DIR}/bacnet/access_rule.c
-    ${SRC_DIR}/bacnet/arf.c
-    ${SRC_DIR}/bacnet/bacaction.c
-    ${SRC_DIR}/bacnet/bacapp.c
-    ${SRC_DIR}/bacnet/bacaddr.c
-    ${SRC_DIR}/bacnet/bacdcode.c
-    ${SRC_DIR}/bacnet/bacdest.c
-    ${SRC_DIR}/bacnet/bacdevobjpropref.c
-    ${SRC_DIR}/bacnet/bacerror.c
-    ${SRC_DIR}/bacnet/bacint.c
-    ${SRC_DIR}/bacnet/bacreal.c
-    ${SRC_DIR}/bacnet/bacstr.c
-    ${SRC_DIR}/bacnet/bactext.c
-    ${SRC_DIR}/bacnet/bactimevalue.c
-    ${SRC_DIR}/bacnet/calendar_entry.c
-    ${SRC_DIR}/bacnet/dailyschedule.c
-    ${SRC_DIR}/bacnet/datetime.c
-    ${SRC_DIR}/bacnet/dcc.c
-    ${SRC_DIR}/bacnet/hostnport.c
-    ${SRC_DIR}/bacnet/indtext.c
-    ${SRC_DIR}/bacnet/lighting.c
-    ${SRC_DIR}/bacnet/npdu.c
-    ${SRC_DIR}/bacnet/proplist.c
-    ${SRC_DIR}/bacnet/special_event.c
-    ${SRC_DIR}/bacnet/channel_value.c
-    ${SRC_DIR}/bacnet/secure_connect.c
-    ${SRC_DIR}/bacnet/timestamp.c
-    ${SRC_DIR}/bacnet/weeklyschedule.c
-    ${SRC_DIR}/bacnet/wp.c
-    # Test and test library files
-    ${TST_DIR}/bacnet/basic/object/test/device_mock.c
-    ./src/main.c
-    ${ZTST_DIR}/ztest_mock.c
-    ${ZTST_DIR}/ztest.c
-    )
+  )
 
   # basically if you use vcpkg you should just add ${LIBWEBSOCKETS_LIBRARIES}
   # into target_link_libraries() but for some reason it does not work as expected
@@ -201,7 +110,7 @@ elseif(WIN32)
                         advapi32.lib
   )
 elseif(APPLE)
-  message(STATUS "BACNet/SC socket test: building for APPLE")
+  message(STATUS "BACnet/SC socket test: building for APPLE")
   set(BACNET_PORT_DIRECTORY_PATH ${CMAKE_CURRENT_LIST_DIR}/ports/bsd)
   execute_process (
          COMMAND bash -c "brew --prefix openssl"
@@ -218,53 +127,7 @@ elseif(APPLE)
     ${PORTS_DIR}/bsd/bsc-event.c
     ${PORTS_DIR}/bsd/mstimer-init.c
     ${PORTS_DIR}/bsd/datetime-init.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bsc-util.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bvlc-sc.c
-    ${SRC_DIR}/bacnet/datalink/bsc/bsc-socket.c
-    ${SRC_DIR}/bacnet/basic/object/bacfile.c
-    ${SRC_DIR}/bacnet/basic/object/netport.c
-    ${SRC_DIR}/bacnet/basic/object/sc_netport.c
-    ${SRC_DIR}/bacnet/basic/sys/bigend.c
-    ${SRC_DIR}/bacnet/basic/sys/days.c
-    ${SRC_DIR}/bacnet/basic/sys/debug.c
-    ${SRC_DIR}/bacnet/basic/sys/fifo.c
-    ${SRC_DIR}/bacnet/basic/sys/keylist.c
-    ${SRC_DIR}/bacnet/basic/sys/mstimer.c
-    ${SRC_DIR}/bacnet/access_rule.c
-    ${SRC_DIR}/bacnet/arf.c
-    ${SRC_DIR}/bacnet/bacaction.c
-    ${SRC_DIR}/bacnet/bacapp.c
-    ${SRC_DIR}/bacnet/bacaddr.c
-    ${SRC_DIR}/bacnet/bacdcode.c
-    ${SRC_DIR}/bacnet/bacdest.c
-    ${SRC_DIR}/bacnet/bacdevobjpropref.c
-    ${SRC_DIR}/bacnet/bacerror.c
-    ${SRC_DIR}/bacnet/bacint.c
-    ${SRC_DIR}/bacnet/bacreal.c
-    ${SRC_DIR}/bacnet/bacstr.c
-    ${SRC_DIR}/bacnet/bactext.c
-    ${SRC_DIR}/bacnet/bactimevalue.c
-    ${SRC_DIR}/bacnet/calendar_entry.c
-    ${SRC_DIR}/bacnet/dailyschedule.c
-    ${SRC_DIR}/bacnet/datetime.c
-    ${SRC_DIR}/bacnet/dcc.c
-    ${SRC_DIR}/bacnet/hostnport.c
-    ${SRC_DIR}/bacnet/indtext.c
-    ${SRC_DIR}/bacnet/lighting.c
-    ${SRC_DIR}/bacnet/npdu.c
-    ${SRC_DIR}/bacnet/proplist.c
-    ${SRC_DIR}/bacnet/special_event.c
-    ${SRC_DIR}/bacnet/channel_value.c
-    ${SRC_DIR}/bacnet/secure_connect.c
-    ${SRC_DIR}/bacnet/timestamp.c
-    ${SRC_DIR}/bacnet/weeklyschedule.c
-    ${SRC_DIR}/bacnet/wp.c
-    # Test and test library files
-    ${TST_DIR}/bacnet/basic/object/test/device_mock.c
-    ./src/main.c
-    ${ZTST_DIR}/ztest_mock.c
-    ${ZTST_DIR}/ztest.c
-    )
+  )
   target_link_libraries(${PROJECT_NAME}
                         ${LIBWEBSOCKETS_LIBRARIES}
     )
@@ -272,3 +135,62 @@ elseif(APPLE)
     -Wno-language-extension-token
     )
 endif()
+
+target_sources(${PROJECT_NAME} PRIVATE
+  ${SRC_DIR}/bacnet/datalink/bsc/bsc-util.c
+  ${SRC_DIR}/bacnet/datalink/bsc/bvlc-sc.c
+  ${SRC_DIR}/bacnet/datalink/bsc/bsc-socket.c
+  ${SRC_DIR}/bacnet/datalink/bsc/bsc-hub-connector.c
+  ${SRC_DIR}/bacnet/datalink/bsc/bsc-hub-function.c
+  ${SRC_DIR}/bacnet/datalink/bsc/bsc-node-switch.c
+  ${SRC_DIR}/bacnet/datalink/bsc/bsc-node.c
+  ${SRC_DIR}/bacnet/datalink/bsc/bsc-datalink.c
+  ${SRC_DIR}/bacnet/datalink/bvlc.c
+  ${SRC_DIR}/bacnet/datalink/bvlc6.c
+  ${SRC_DIR}/bacnet/basic/service/h_apdu.c
+  ${SRC_DIR}/bacnet/basic/object/bacfile.c
+  ${SRC_DIR}/bacnet/basic/object/netport.c
+  ${SRC_DIR}/bacnet/basic/object/sc_netport.c
+  ${SRC_DIR}/bacnet/basic/sys/bigend.c
+  ${SRC_DIR}/bacnet/basic/sys/days.c
+  ${SRC_DIR}/bacnet/basic/sys/debug.c
+  ${SRC_DIR}/bacnet/basic/sys/fifo.c
+  ${SRC_DIR}/bacnet/basic/sys/keylist.c
+  ${SRC_DIR}/bacnet/basic/sys/mstimer.c
+  ${SRC_DIR}/bacnet/access_rule.c
+  ${SRC_DIR}/bacnet/arf.c
+  ${SRC_DIR}/bacnet/bacaction.c
+  ${SRC_DIR}/bacnet/bacapp.c
+  ${SRC_DIR}/bacnet/bacaddr.c
+  ${SRC_DIR}/bacnet/bacdcode.c
+  ${SRC_DIR}/bacnet/bacdest.c
+  ${SRC_DIR}/bacnet/bacdevobjpropref.c
+  ${SRC_DIR}/bacnet/bacerror.c
+  ${SRC_DIR}/bacnet/bacint.c
+  ${SRC_DIR}/bacnet/baclog.c
+  ${SRC_DIR}/bacnet/bacreal.c
+  ${SRC_DIR}/bacnet/bacstr.c
+  ${SRC_DIR}/bacnet/bactext.c
+  ${SRC_DIR}/bacnet/bactimevalue.c
+  ${SRC_DIR}/bacnet/calendar_entry.c
+  ${SRC_DIR}/bacnet/dailyschedule.c
+  ${SRC_DIR}/bacnet/datetime.c
+  ${SRC_DIR}/bacnet/dcc.c
+  ${SRC_DIR}/bacnet/hostnport.c
+  ${SRC_DIR}/bacnet/indtext.c
+  ${SRC_DIR}/bacnet/lighting.c
+  ${SRC_DIR}/bacnet/npdu.c
+  ${SRC_DIR}/bacnet/proplist.c
+  ${SRC_DIR}/bacnet/special_event.c
+  ${SRC_DIR}/bacnet/channel_value.c
+  ${SRC_DIR}/bacnet/secure_connect.c
+  ${SRC_DIR}/bacnet/timer_value.c
+  ${SRC_DIR}/bacnet/timestamp.c
+  ${SRC_DIR}/bacnet/weeklyschedule.c
+  ${SRC_DIR}/bacnet/wp.c
+  # Test and test library files
+  ./src/main.c
+  ${TST_DIR}/bacnet/basic/object/test/device_mock.c
+  ${ZTST_DIR}/ztest_mock.c
+  ${ZTST_DIR}/ztest.c
+)

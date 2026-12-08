@@ -361,6 +361,7 @@ int encode_closing_tag(uint8_t *apdu, uint8_t tag_number)
     return len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * Decode a BACnet tag and returns the number of bytes consumed.
  *
@@ -390,6 +391,7 @@ int decode_tag_number(const uint8_t *apdu, uint8_t *tag_number)
 
     return len;
 }
+#endif
 
 /**
  * @brief Decode the BACnet Tag Number
@@ -577,6 +579,7 @@ int bacnet_tag_decode(const uint8_t *apdu, uint32_t apdu_size, BACNET_TAG *tag)
     return len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Returns if at the given pointer a
  *  opening tag has been found.
@@ -588,6 +591,7 @@ bool decode_is_opening_tag(const uint8_t *apdu)
 {
     return (bool)((apdu[0] & 0x07) == 6);
 }
+#endif
 
 /**
  * @brief Returns true if an opening tag has been found.
@@ -610,6 +614,7 @@ bool bacnet_is_opening_tag(const uint8_t *apdu, uint32_t apdu_size)
     return tag;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Returns if at the given pointer a
  *  closing tag has been found.
@@ -621,6 +626,7 @@ bool decode_is_closing_tag(const uint8_t *apdu)
 {
     return (bool)((apdu[0] & 0x07) == 7);
 }
+#endif
 
 /**
  * @brief Returns true if a closing tag has been found.
@@ -664,6 +670,7 @@ bool bacnet_is_context_specific(const uint8_t *apdu, uint32_t apdu_size)
     return tag;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes the tag number and the value,
  * that the APDU pointer is addressing.
@@ -725,7 +732,9 @@ int decode_tag_number_and_value(
 
     return len;
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode the BACnet Tag Number and Value
  * as defined in clause 20.2.1.3.2 Constructed Data
@@ -759,6 +768,7 @@ int bacnet_tag_number_and_value_decode(
 
     return len;
 }
+#endif
 
 /**
  * @brief Determine the data length from the application tag number
@@ -814,7 +824,7 @@ int bacnet_enclosed_data_length(const uint8_t *apdu, size_t apdu_size)
     int apdu_len = 0;
     BACNET_TAG tag = { 0 };
     uint8_t opening_tag_number = 0;
-    uint8_t opening_tag_number_counter = 0;
+    size_t opening_tag_number_counter = 0;
     bool total_len_enable = false;
 
     if (!apdu) {
@@ -852,14 +862,16 @@ int bacnet_enclosed_data_length(const uint8_t *apdu, size_t apdu_size)
             }
             total_len_enable = true;
         } else if (tag.context) {
-            if (tag.len_value_type > INT_MAX) {
+            /* note: bound the SUM, not only the addend: len already holds
+               the size of this tag's header */
+            if (tag.len_value_type > (uint32_t)(INT_MAX - len)) {
                 /* error: length is out of range */
                 return BACNET_STATUS_ERROR;
             }
             len += tag.len_value_type;
             total_len_enable = true;
         } else {
-            if (tag.len_value_type > INT_MAX) {
+            if (tag.len_value_type > (uint32_t)(INT_MAX - len)) {
                 /* error: length is out of range */
                 return BACNET_STATUS_ERROR;
             }
@@ -871,10 +883,18 @@ int bacnet_enclosed_data_length(const uint8_t *apdu, size_t apdu_size)
         if (opening_tag_number_counter > 0) {
             if (len > 0) {
                 if (total_len_enable) {
+                    if (len > (INT_MAX - total_len)) {
+                        /* error: length is out of range */
+                        return BACNET_STATUS_ERROR;
+                    }
                     total_len += len;
                 }
             } else {
                 /* error: len is not incrementing */
+                return BACNET_STATUS_ERROR;
+            }
+            if (len > (INT_MAX - apdu_len)) {
+                /* error: length is out of range */
                 return BACNET_STATUS_ERROR;
             }
             apdu_len += len;
@@ -889,6 +909,7 @@ int bacnet_enclosed_data_length(const uint8_t *apdu, size_t apdu_size)
     return total_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Returns true if the tag is context specific
  * and matches, as defined in clause 20.2.1.3.2 Constructed
@@ -908,7 +929,9 @@ bool decode_is_context_tag(const uint8_t *apdu, uint8_t tag_number)
 
     return (bool)(IS_CONTEXT_SPECIFIC(*apdu) && (my_tag_number == tag_number));
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Returns true if the tag is context specific
  * and matches, as defined in clause 20.2.1.3.2 Constructed
@@ -931,6 +954,7 @@ bool decode_is_context_tag_with_length(
 
     return (bool)(IS_CONTEXT_SPECIFIC(*apdu) && (my_tag_number == tag_number));
 }
+#endif
 
 /**
  * @brief Returns true if the tag is context specific
@@ -974,6 +998,7 @@ bool bacnet_is_context_tag_number(
     return match;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Returns true if the tag does match and it
  * is an opening tag as well.
@@ -993,6 +1018,7 @@ bool decode_is_opening_tag_number(const uint8_t *apdu, uint8_t tag_number)
 
     return (bool)(IS_OPENING_TAG(apdu[0]) && (my_tag_number == tag_number));
 }
+#endif
 
 /**
  * @brief Returns true if the tag number matches is an opening tag.
@@ -1033,6 +1059,7 @@ bool bacnet_is_opening_tag_number(
     return match;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Returns true if the tag does match and it
  * is an closing tag as well.
@@ -1051,6 +1078,7 @@ bool decode_is_closing_tag_number(const uint8_t *apdu, uint8_t tag_number)
     decode_tag_number(apdu, &my_tag_number);
     return (bool)(IS_CLOSING_TAG(apdu[0]) && (my_tag_number == tag_number));
 }
+#endif
 
 /**
  * @brief Returns true if the tag number matches is an closing tag.
@@ -1141,11 +1169,12 @@ int encode_context_boolean(
     return len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode an boolean value.
  * @param apdu  Pointer to the encode buffer.
  * @return true/false
- * @deprecated Use bacnet_boolean_context_decode() instead
+ * @deprecated Use bacnet_boolean_context_value_decode() instead
  */
 bool decode_context_boolean(const uint8_t *apdu)
 {
@@ -1157,7 +1186,9 @@ bool decode_context_boolean(const uint8_t *apdu)
 
     return boolean_value;
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode an boolean value in the context of a tag.
  *
@@ -1187,6 +1218,7 @@ int decode_context_boolean2(
 
     return len;
 }
+#endif
 
 /**
  * @brief Check the length value and return the boolean meaning.
@@ -1275,6 +1307,41 @@ int bacnet_boolean_application_decode(
 }
 
 /**
+ * @brief Decode a context boolean value.
+ * @param apdu  Pointer to the encode buffer.
+ * @param apdu_size  Number of bytes in the buffer.
+ * @param boolean_value  Pointer to a boolean variable
+ * @note The Boolean datatype differs from the other datatypes
+ * in that the encoding of a context-tagged Boolean value is not the
+ * same as the encoding of an application-tagged Boolean value.
+ * This is done so that the application-tagged value may be encoded
+ * in a single octet, without a contents octet. While this same encoding
+ * could have been used for the context-tagged case, doing
+ * so would require that the context be known in order to distinguish
+ * between a length or a value in the length/value/type field.
+ * This was considered to be undesirable.
+ * @return number of bytes decoded, or 0 if errors occur
+ */
+int bacnet_boolean_context_value_decode(
+    const uint8_t *apdu, uint32_t apdu_size, bool *boolean_value)
+{
+    int len = 0;
+
+    if (apdu && (apdu_size > 0)) {
+        if (boolean_value) {
+            if (apdu[0]) {
+                *boolean_value = true;
+            } else {
+                *boolean_value = false;
+            }
+        }
+        len = 1;
+    }
+
+    return len;
+}
+
+/**
  * @brief Decode the Boolean Value when context encoded
  * From clause 20.2.3 Encoding of a Boolean Value
  * and 20.2.1 General Rules for Encoding BACnet Tags
@@ -1314,11 +1381,10 @@ int bacnet_boolean_context_decode(
     if (len > 0) {
         if (tag.context && (tag.number == tag_value)) {
             apdu_len = len;
-            if (apdu_len < apdu_size) {
-                if (boolean_value) {
-                    *boolean_value = decode_context_boolean(&apdu[apdu_len]);
-                }
-                apdu_len++;
+            len = bacnet_boolean_context_value_decode(
+                &apdu[apdu_len], apdu_size - apdu_len, boolean_value);
+            if (len > 0) {
+                apdu_len += len;
             } else {
                 apdu_len = BACNET_STATUS_ERROR;
             }
@@ -1393,6 +1459,44 @@ int bacnet_null_application_decode(const uint8_t *apdu, uint32_t apdu_size)
 }
 
 /**
+ * @brief Decode the Null Value when context encoded
+ * From clause 20.2.2 Encoding of a Null Value
+ * and 20.2.1 General Rules for Encoding BACnet Tags
+ *
+ * @param apdu - buffer to hold the bytes
+ * @param apdu_size - number of bytes in the buffer to decode
+ * @param tag_value - context tag number expected
+ *
+ * @return  number of bytes decoded, zero if tag mismatch,
+ * or #BACNET_STATUS_ERROR (-1) if malformed
+ */
+int bacnet_null_context_decode(
+    const uint8_t *apdu, uint32_t apdu_size, uint8_t tag_value)
+{
+    int apdu_len = BACNET_STATUS_ERROR;
+    int len = 0;
+    BACNET_TAG tag = { 0 };
+
+    if (apdu_size == 0) {
+        return 0;
+    }
+    len = bacnet_tag_decode(apdu, apdu_size, &tag);
+    if (len > 0) {
+        if (tag.context && (tag.number == tag_value)) {
+            if (tag.len_value_type == 0) {
+                apdu_len = len;
+            } else {
+                apdu_len = BACNET_STATUS_ERROR;
+            }
+        } else {
+            apdu_len = 0;
+        }
+    }
+
+    return apdu_len;
+}
+
+/**
  * @brief Reverse the bits of the given byte.
  *
  * @param in_byte  Byte to reverse.
@@ -1431,6 +1535,7 @@ static uint8_t byte_reverse_bits(uint8_t in_byte)
     return out_byte;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode a bit string value.
  * (From clause 20.2.10 Encoding of a Bit String Value.)
@@ -1474,6 +1579,7 @@ int decode_bitstring(
 
     return len;
 }
+#endif
 
 /**
  * @brief Decodes from bytes into a BACnet bit string value.
@@ -1483,8 +1589,7 @@ int decode_bitstring(
  * @param apdu - buffer to hold the bytes
  * @param apdu_size - number of bytes in the buffer to decode
  * @param len_value - number of bytes in the unsigned value encoding
- * @param value - value to decode into
- *
+ * @param value - value to decode into, or NULL for length checking
  * @return  number of bytes decoded, or zero if errors occur
  */
 int bacnet_bitstring_decode(
@@ -1499,7 +1604,7 @@ int bacnet_bitstring_decode(
     uint32_t bytes_used;
 
     /* check to see if the APDU is long enough */
-    if (apdu && value && (len_value <= apdu_size)) {
+    if (apdu && (len_value <= apdu_size)) {
         /* Init/empty the string. */
         bitstring_init(value);
         if (len_value > 0) {
@@ -1510,7 +1615,8 @@ int bacnet_bitstring_decode(
                 /* Copy the bytes in reversed bit order. */
                 for (i = 0; i < bytes_used; i++) {
                     bitstring_set_octet(
-                        value, (uint8_t)i, byte_reverse_bits(apdu[len++]));
+                        value, (uint8_t)i, byte_reverse_bits(apdu[len]));
+                    len++;
                 }
                 /* Erase the remaining unused bits. */
                 unused_bits = (uint8_t)(apdu[0] & 0x07);
@@ -1639,6 +1745,7 @@ int bacnet_bitstring_context_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode a bit string value in the given context.
  * (From clause 20.2.10 Encoding of a Bit String Value.)
@@ -1668,6 +1775,7 @@ int decode_context_bitstring(
 
     return len;
 }
+#endif
 
 /**
  * @brief Encode the BACnet Bit String Value
@@ -1775,6 +1883,40 @@ int encode_context_bitstring(
 }
 
 /**
+ * @brief Encode the BACnet Object Identifier Value
+ * as defined in clause 20.2.14 Encoding of an Object Identifier Value
+ * @param object_type - object type to be encoded
+ * @param instance - object instance to be encoded
+ * @return the 32-bit object identifier value
+ */
+uint32_t
+bacnet_object_id_to_value(BACNET_OBJECT_TYPE object_type, uint32_t instance)
+{
+    return (((uint32_t)object_type & BACNET_MAX_OBJECT)
+            << BACNET_INSTANCE_BITS) |
+        (instance & BACNET_MAX_INSTANCE);
+}
+
+/**
+ * @brief Decode the BACnet Object Identifier Value
+ * as defined in clause 20.2.14 Encoding of an Object Identifier Value
+ * @param value - the 32-bit object identifier value to be decoded
+ * @param object_type - pointer to store decoded object type
+ * @param instance - object instance to be decoded
+ */
+void bacnet_object_id_from_value(
+    uint32_t value, BACNET_OBJECT_TYPE *object_type, uint32_t *instance)
+{
+    if (object_type) {
+        *object_type = (BACNET_OBJECT_TYPE)((
+            (value >> BACNET_INSTANCE_BITS) & BACNET_MAX_OBJECT));
+    }
+    if (instance) {
+        *instance = (value & BACNET_MAX_INSTANCE);
+    }
+}
+
+/**
  * @brief Decode the BACnet Object Identifier Value
  * as defined in clause 20.2.14 Encoding of an Object Identifier Value
  *
@@ -1798,13 +1940,7 @@ int decode_object_id_safe(
     if (len_value_type == len) {
         if (apdu) {
             /* value is meaningless if apdu was NULL */
-            if (object_type) {
-                *object_type = (BACNET_OBJECT_TYPE)((
-                    (value >> BACNET_INSTANCE_BITS) & BACNET_MAX_OBJECT));
-            }
-            if (instance) {
-                *instance = (value & BACNET_MAX_INSTANCE);
-            }
+            bacnet_object_id_from_value(value, object_type, instance);
         }
     }
 
@@ -2006,6 +2142,7 @@ bool bacnet_object_id_same(
     return status;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode the BACnet Object Identifier Value when context encoded
  * as defined in clause 20.2.14 Encoding of an Object Identifier Value
@@ -2036,6 +2173,7 @@ int decode_context_object_id(
 
     return len;
 }
+#endif
 
 /**
  * @brief Encode the BACnet Object Identifier Value
@@ -2051,12 +2189,10 @@ int decode_context_object_id(
 int encode_bacnet_object_id(
     uint8_t *apdu, BACNET_OBJECT_TYPE object_type, uint32_t instance)
 {
-    uint32_t value = 0;
+    uint32_t value;
     int len;
 
-    value =
-        (((uint32_t)object_type & BACNET_MAX_OBJECT) << BACNET_INSTANCE_BITS) |
-        (instance & BACNET_MAX_INSTANCE);
+    value = bacnet_object_id_to_value(object_type, instance);
     len = encode_unsigned32(apdu, value);
 
     return len;
@@ -2122,6 +2258,293 @@ int encode_application_object_id(
     }
     len = encode_bacnet_object_id(apdu, object_type, instance);
     apdu_len += len;
+
+    return apdu_len;
+}
+
+/**
+ * @brief Encode the BACnet Octet String value as application tagged
+ *  from clause 20.2.8 Encoding of an Octet String Value
+ *  and 20.2.1 General Rules for Encoding BACnet Tags
+ * @param apdu - buffer to hold the bytes
+ * @param buffer - the octet string to be encoded
+ * @param buffer_size - the size of the octet string to be encoded
+ * @return returns the number of apdu bytes encoded
+ */
+int encode_application_octet_string_buffer(
+    uint8_t *apdu, const uint8_t *buffer, size_t buffer_size)
+{
+    int apdu_len = 0, len = 0, i = 0;
+
+    len = encode_tag(
+        apdu, BACNET_APPLICATION_TAG_OCTET_STRING, false, buffer_size);
+    apdu_len += len;
+    if (apdu) {
+        apdu += len;
+    }
+    for (i = 0; i < buffer_size; i++) {
+        if (apdu && buffer) {
+            apdu[i] = buffer[i];
+        }
+    }
+    apdu_len += buffer_size;
+
+    return apdu_len;
+}
+
+/**
+ * @brief Encode the BACnet Octet String Value as context tagged
+ *  from clause 20.2.8 Encoding of an Octet String Value
+ *  and 20.2.1 General Rules for Encoding BACnet Tags
+ *
+ * @param apdu - buffer to hold the bytes, or NULL for length
+ * @param tag_number - context tag number to be encoded
+ * @param buffer - the octet string to be encoded
+ * @param buffer_size - the size of the octet string to be encoded
+ * @return returns the number of apdu bytes encoded
+ */
+int encode_context_octet_string_buffer(
+    uint8_t *apdu,
+    uint8_t tag_number,
+    const uint8_t *buffer,
+    size_t buffer_size)
+{
+    int apdu_len = 0, len = 0, i = 0;
+
+    len = encode_tag(apdu, tag_number, true, buffer_size);
+    apdu_len += len;
+    if (apdu) {
+        apdu += len;
+    }
+    for (i = 0; i < buffer_size; i++) {
+        if (apdu && buffer) {
+            apdu[i] = buffer[i];
+        }
+    }
+    apdu_len += buffer_size;
+
+    return apdu_len;
+}
+
+/**
+ * @brief Encode an application tagged BACnet Octet String Value
+ * From clause 20.2.8 Encoding of an Octet String Value
+ * and 20.2.1 General Rules for Encoding BACnet Tags
+ *
+ * @param apdu - buffer to hold the data to be encoded, or NULL for length
+ * @param apdu_size - number of bytes in the buffer
+ * @param value - value to encode
+ *
+ * @return returns the number of apdu bytes encoded
+ *  or 0 if apdu_size is too small to fit the data
+ */
+int bacnet_octet_string_buffer_application_encode(
+    uint8_t *apdu,
+    uint32_t apdu_size,
+    const uint8_t *buffer,
+    size_t buffer_size)
+{
+    int apdu_len = 0; /* total length of the apdu, return value */
+
+    apdu_len =
+        encode_application_octet_string_buffer(NULL, buffer, buffer_size);
+    if (apdu_len > apdu_size) {
+        apdu_len = 0;
+    } else {
+        apdu_len =
+            encode_application_octet_string_buffer(apdu, buffer, buffer_size);
+    }
+
+    return apdu_len;
+}
+
+/**
+ * @brief Encode an context tagged BACnet Octet String Value
+ * From clause 20.2.8 Encoding of an Octet String Value
+ * and 20.2.1 General Rules for Encoding BACnet Tags
+ *
+ * @param apdu - buffer to hold the data to be encoded, or NULL for length
+ * @param apdu_size - number of bytes in the buffer
+ * @param tag_number - context tag number to be encoded
+ * @param buffer - the octet string to be encoded
+ * @param buffer_size - the size of the octet string to be encoded
+ *
+ * @return returns the number of apdu bytes encoded
+ *  or 0 if apdu_size is too small to fit the data
+ */
+int bacnet_octet_string_buffer_context_encode(
+    uint8_t *apdu,
+    uint32_t apdu_size,
+    uint8_t tag_number,
+    const uint8_t *buffer,
+    size_t buffer_size)
+{
+    int apdu_len = 0; /* total length of the apdu, return value */
+
+    apdu_len = encode_context_octet_string_buffer(
+        NULL, tag_number, buffer, buffer_size);
+    if (apdu_len > apdu_size) {
+        apdu_len = 0;
+    } else {
+        apdu_len = encode_context_octet_string_buffer(
+            apdu, tag_number, buffer, buffer_size);
+    }
+
+    return apdu_len;
+}
+
+/**
+ * @brief Decode the BACnet Octet String Value
+ * from clause 20.2.8 Encoding of an Octet String Value
+ * and 20.2.1 General Rules for Encoding BACnet Tags
+ *
+ * @param apdu - buffer to hold the bytes
+ * @param apdu_size - number of bytes in the buffer to decode
+ * @param len_value - number of bytes in the octet string value encoding,
+ *  may be zero
+ * @param buffer - the buffer where the decoded value is stored,
+ *  or NULL for length only.
+ * @param buffer_size - number of bytes in the buffer where the
+ *  decoded value is stored
+ *
+ * @return number of bytes in the octet string value encoding (0..N)
+ *  or BACNET_STATUS_ERROR if malformed
+ */
+int bacnet_octet_string_buffer_decode(
+    const uint8_t *apdu,
+    uint32_t apdu_size,
+    uint32_t len_value,
+    uint8_t *buffer,
+    size_t buffer_size)
+{
+    size_t i;
+    size_t copy_len;
+
+    if (len_value > apdu_size) {
+        /* malformed */
+        return BACNET_STATUS_ERROR;
+    }
+
+    if (apdu && buffer && buffer_size > 0) {
+        /* copy only the available octets, up to the buffer size */
+        copy_len = (len_value < buffer_size) ? (size_t)len_value : buffer_size;
+        for (i = 0; i < copy_len; i++) {
+            buffer[i] = apdu[i];
+        }
+        /* pad any remaining buffer space with zeros */
+        for (i = copy_len; i < buffer_size; i++) {
+            buffer[i] = 0;
+        }
+    }
+
+    return (int)len_value;
+}
+
+/**
+ * @brief Decodes from bytes into a BACnet Octet String application encoding
+ * from clause 20.2.8 Encoding of an Octet String Value
+ * and 20.2.1 General Rules for Encoding BACnet Tags
+ *
+ * @param apdu - buffer of data to be decoded
+ * @param apdu_size - number of bytes in the buffer
+ * @param buffer - the buffer where the decoded value is stored,
+ *  or NULL for length only.
+ * @param buffer_size - number of bytes in the buffer where the
+ *  decoded value is stored
+ * @param buffer_length - number of bytes decoded into the buffer
+ *
+ * @return number of bytes decoded, zero if tag mismatch,
+ * or #BACNET_STATUS_ERROR (-1) if malformed
+ */
+int bacnet_octet_string_buffer_application_decode(
+    const uint8_t *apdu,
+    uint32_t apdu_size,
+    uint8_t *buffer,
+    size_t buffer_size,
+    uint32_t *buffer_length)
+{
+    int apdu_len = BACNET_STATUS_ERROR;
+    int len = 0;
+    BACNET_TAG tag = { 0 };
+
+    if (apdu_size == 0) {
+        return 0;
+    }
+    len = bacnet_tag_decode(apdu, apdu_size, &tag);
+    if (len > 0) {
+        if (tag.application &&
+            (tag.number == BACNET_APPLICATION_TAG_OCTET_STRING)) {
+            apdu_len = len;
+            len = bacnet_octet_string_buffer_decode(
+                &apdu[len], apdu_size - apdu_len, tag.len_value_type, buffer,
+                buffer_size);
+            if (len >= 0) {
+                if (buffer_length) {
+                    *buffer_length = tag.len_value_type;
+                }
+                apdu_len += len;
+            } else {
+                apdu_len = BACNET_STATUS_ERROR;
+            }
+        } else {
+            apdu_len = 0;
+        }
+    }
+
+    return apdu_len;
+}
+
+/**
+ * @brief Decodes from bytes into a BACnet Octet String application encoding
+ * from clause 20.2.8 Encoding of an Octet String Value
+ * and 20.2.1 General Rules for Encoding BACnet Tags
+ *
+ * @param apdu - buffer to hold the bytes
+ * @param apdu_size - number of bytes in the buffer to decode
+ * @param tag_value - context tag number expected
+ * @param buffer - the buffer where the decoded value is stored,
+ *  or NULL for length only.
+ * @param buffer_size - number of bytes in the buffer where the
+ *  decoded value is stored
+ * @param buffer_length - number of bytes decoded into the buffer
+ *
+ * @return  number of bytes decoded, or zero if tag mismatch, or
+ * #BACNET_STATUS_ERROR (-1) if malformed
+ */
+int bacnet_octet_string_buffer_context_decode(
+    const uint8_t *apdu,
+    uint32_t apdu_size,
+    uint8_t tag_value,
+    uint8_t *buffer,
+    size_t buffer_size,
+    uint32_t *buffer_length)
+{
+    int apdu_len = BACNET_STATUS_ERROR;
+    int len = 0;
+    BACNET_TAG tag = { 0 };
+
+    if (apdu_size == 0) {
+        return 0;
+    }
+    len = bacnet_tag_decode(apdu, apdu_size, &tag);
+    if (len > 0) {
+        if (tag.context && (tag.number == tag_value)) {
+            apdu_len = len;
+            len = bacnet_octet_string_buffer_decode(
+                &apdu[apdu_len], apdu_size - apdu_len, tag.len_value_type,
+                buffer, buffer_size);
+            if (len >= 0) {
+                if (buffer_length) {
+                    *buffer_length = tag.len_value_type;
+                }
+                apdu_len += len;
+            } else {
+                apdu_len = BACNET_STATUS_ERROR;
+            }
+        } else {
+            apdu_len = 0;
+        }
+    }
 
     return apdu_len;
 }
@@ -2221,7 +2644,7 @@ int encode_context_octet_string(
  * @param len_value - number of bytes in the unsigned value encoding, may be
  * zero
  * @param value - the value decoded, or NULL for length
- *
+ *  If value is NULL, then number of bytes decoded is returned.
  * @return  number of bytes decoded (0..N), or BACNET_STATUS_ERROR on error
  */
 int bacnet_octet_string_decode(
@@ -2231,19 +2654,31 @@ int bacnet_octet_string_decode(
     BACNET_OCTET_STRING *value)
 {
     int len = BACNET_STATUS_ERROR;
+    bool status = false;
 
     if (len_value <= apdu_size) {
-        if (len_value > 0) {
-            (void)octetstring_init(value, &apdu[0], len_value);
+        if (value) {
+            if (len_value > 0) {
+                status = octetstring_init(value, &apdu[0], len_value);
+            } else {
+                status = octetstring_init(value, NULL, 0);
+            }
+            if (status) {
+                len = (int)len_value;
+            } else {
+                /* octetstring_init failed */
+                len = BACNET_STATUS_ERROR;
+            }
         } else {
-            (void)octetstring_init(value, NULL, 0);
+            /* if value is NULL, just return the length */
+            len = (int)len_value;
         }
-        len = (int)len_value;
     }
 
     return len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode the BACnet Octet String Value
  * from clause 20.2.8 Encoding of an Octet String Value
@@ -2263,7 +2698,9 @@ int decode_octet_string(
 
     return bacnet_octet_string_decode(apdu, apdu_len_max, len_value, value);
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Octet String context encoding
  * from clause 20.2.8 Encoding of an Octet String Value
@@ -2302,6 +2739,7 @@ int decode_context_octet_string(
 
     return len;
 }
+#endif
 
 /**
  * @brief Encode an application tagged BACnet Octet String Value
@@ -2419,6 +2857,7 @@ int bacnet_octet_string_context_decode(
 }
 #endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Encode the BACnet Character String Value
  *  from 20.2.9 Encoding of a Character String Value
@@ -2457,6 +2896,7 @@ uint32_t encode_bacnet_character_string_safe(
 
     return apdu_len;
 }
+#endif
 
 /**
  * @brief Encode the BACnet Character String Value
@@ -2558,8 +2998,8 @@ int encode_context_character_string(
  * @param apdu - buffer to hold the bytes
  * @param apdu_size - number of bytes in the buffer to decode
  * @param len_value - number of bytes in the unsigned value encoding
- * @param value - the value decoded, if decoded
- *
+ * @param value - the value decoded, if decoded.
+ *  If value is NULL, then number of bytes decoded is returned.
  * @return  number of bytes decoded, or zero if errors occur
  */
 int bacnet_character_string_decode(
@@ -2571,18 +3011,24 @@ int bacnet_character_string_decode(
     const char *string_value = NULL;
     int len = 0;
     uint8_t encoding;
+    bool status = false;
 
     /* check to see if the APDU is long enough */
-    if (len_value <= apdu_size) {
-        if (len_value > 0) {
-            encoding = apdu[0];
+    if ((len_value <= apdu_size) && (len_value > 0)) {
+        encoding = apdu[0];
+        if (char_string) {
             if (len_value > 1) {
                 string_value = (const char *)&apdu[1];
-                (void)characterstring_init(
+                status = characterstring_init(
                     char_string, encoding, string_value, len_value - 1);
             } else {
-                (void)characterstring_init(char_string, encoding, NULL, 0);
+                status = characterstring_init(char_string, encoding, NULL, 0);
             }
+            if (status) {
+                len = (int)len_value;
+            }
+        } else {
+            /* if char_string is NULL, just return the length */
             len = (int)len_value;
         }
     }
@@ -2590,6 +3036,7 @@ int bacnet_character_string_decode(
     return len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Character String value
  * from clause 20.2.9 Encoding of a Character String Value
@@ -2609,6 +3056,7 @@ int decode_character_string(
 
     return bacnet_character_string_decode(apdu, apdu_size, len_value, value);
 }
+#endif
 
 /**
  * @brief Encode an application tagged BACnet Character String value
@@ -2725,6 +3173,7 @@ int bacnet_character_string_context_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Character String value
  * from clause 20.2.9 Encoding of a Character String Value
@@ -2752,6 +3201,7 @@ int decode_context_character_string(
 
     return len;
 }
+#endif
 
 /**
  * @brief Decodes from bytes into a BACnet Unsigned value
@@ -2965,6 +3415,7 @@ int bacnet_unsigned_application_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Unsigned value
  * from clause 20.2.4 Encoding of an Unsigned Integer Value
@@ -2988,7 +3439,9 @@ int decode_unsigned(
 
     return bacnet_unsigned_decode(apdu, apdu_size, len_value, value);
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Unsigned value
  * from clause 20.2.4 Encoding of an Unsigned Integer Value
@@ -3019,6 +3472,7 @@ int decode_context_unsigned(
 
     return len;
 }
+#endif
 
 /**
  * @brief Encode the BACnet Unsigned value
@@ -3289,6 +3743,7 @@ int bacnet_enumerated_context_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Enumerated value
  * from clause 20.2.11 Encoding of an Enumerated Value
@@ -3315,6 +3770,7 @@ int decode_context_enumerated(
 
     return len;
 }
+#endif
 
 /**
  * @brief Encode the BACnet Enumerated Value
@@ -3543,6 +3999,7 @@ int bacnet_signed_application_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Signed Integer
  * from clause 20.2.5 Encoding of an Signed Integer Value
@@ -3562,7 +4019,9 @@ int decode_signed(const uint8_t *apdu, uint32_t len_value, int32_t *value)
 
     return bacnet_signed_decode(apdu, apdu_size, len_value, value);
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Signed Integer
  * from clause 20.2.5 Encoding of an Signed Integer Value
@@ -3589,6 +4048,7 @@ int decode_context_signed(
 
     return len;
 }
+#endif
 
 /**
  * @brief Decodes from bytes into a BACnet Signed Integer
@@ -3868,6 +4328,7 @@ int bacnet_real_application_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode a context tagged single precision floating value.
  *  From clause 20.2.6 Encoding of a Real Number Value
@@ -3896,6 +4357,7 @@ int decode_context_real(
 
     return len;
 }
+#endif
 
 #if BACNET_USE_DOUBLE
 /**
@@ -4102,6 +4564,7 @@ int bacnet_double_application_decode(
  *  if wrong tag number or malformed
  * @deprecated use bacnet_double_context_decode() instead
  */
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 int decode_context_double(
     const uint8_t *apdu, uint8_t tag_number, double *double_value)
 {
@@ -4116,6 +4579,7 @@ int decode_context_double(
     }
     return len;
 }
+#endif
 #endif
 
 /**
@@ -4345,6 +4809,7 @@ int bacnet_time_application_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Time Value
  * from clause 20.2.13 Encoding of a Time Value
@@ -4363,7 +4828,9 @@ int decode_bacnet_time(const uint8_t *apdu, BACNET_TIME *value)
 
     return bacnet_time_decode(apdu, apdu_size, len_value, value);
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Time Value
  * from clause 20.2.13 Encoding of a Time Value
@@ -4390,7 +4857,9 @@ int decode_bacnet_time_safe(
         return decode_bacnet_time(apdu, btime);
     }
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Time Value application encoded
  * from clause 20.2.13 Encoding of a Time Value
@@ -4418,7 +4887,9 @@ int decode_application_time(const uint8_t *apdu, BACNET_TIME *btime)
 
     return len;
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Time Value context encoded
  * from clause 20.2.13 Encoding of a Time Value
@@ -4444,6 +4915,7 @@ int decode_context_bacnet_time(
 
     return len;
 }
+#endif
 
 /**
  * @brief Encode a Date value
@@ -4537,6 +5009,7 @@ int encode_context_date(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Date Value
  *  From clause 20.2.12 Encoding of a Date Value
@@ -4557,7 +5030,9 @@ int decode_date(const uint8_t *apdu, BACNET_DATE *bdate)
 
     return 4;
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Date Value
  *  From clause 20.2.12 Encoding of a Date Value
@@ -4583,6 +5058,7 @@ int decode_date_safe(
         return decode_date(apdu, bdate);
     }
 }
+#endif
 
 /**
  * @brief Decodes from bytes into a BACnet Date Value
@@ -4732,6 +5208,7 @@ int bacnet_date_application_decode(
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Date Value application encoded
  *  From clause 20.2.12 Encoding of a Date Value
@@ -4756,7 +5233,9 @@ int decode_application_date(const uint8_t *apdu, BACNET_DATE *value)
 
     return len;
 }
+#endif
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decodes from bytes into a BACnet Date Value context encoded
  *  From clause 20.2.12 Encoding of a Date Value
@@ -4783,6 +5262,156 @@ int decode_context_date(
     }
 
     return len;
+}
+#endif
+
+/**
+ * @brief Encode a context tagged BACnetTimerStateChangeValue
+ *  with a constructed value type
+ * @param apdu  buffer to be encoded, or NULL for length
+ * @param tag_value - context tag number to encapsulate the value
+ * @param value The value to be encoded.
+ * @return returns the number of apdu bytes consumed,
+ *  or 0 if apdu_size is too small to fit the data
+ */
+int bacnet_constructed_value_context_encode(
+    uint8_t *apdu,
+    uint8_t tag_value,
+    const BACNET_CONSTRUCTED_VALUE_TYPE *value)
+{
+    int len = 0;
+    int apdu_len = 0;
+
+    if (value) {
+        if (value->data_len > sizeof(value->data)) {
+            return 0;
+        }
+        len = encode_opening_tag(apdu, tag_value);
+        apdu_len += len;
+        if (apdu) {
+            apdu += len;
+        }
+        len = value->data_len;
+        if (apdu) {
+            memcpy(apdu, value->data, len);
+        }
+        apdu_len += len;
+        if (apdu) {
+            apdu += len;
+        }
+        len = encode_closing_tag(apdu, tag_value);
+        apdu_len += len;
+    }
+
+    return apdu_len;
+}
+
+/**
+ * @brief Decodes a constructed value type of a given length
+ * @param apdu - the APDU buffer to decode
+ * @param apdu_size - number of bytes in the buffer to decode
+ * @param len_value - number of bytes in the constructed value data
+ * @param value - the value where the decoded data is copied into,
+ *  or NULL for getting the length
+ * @return number of bytes decoded (0..N), or BACNET_STATUS_ERROR on error
+ */
+int bacnet_constructed_value_decode(
+    const uint8_t *apdu,
+    uint32_t apdu_size,
+    uint32_t len_value,
+    BACNET_CONSTRUCTED_VALUE_TYPE *value)
+{
+    if (len_value > apdu_size) {
+        return BACNET_STATUS_ERROR;
+    }
+    if (value) {
+        if (len_value > sizeof(value->data)) {
+            return BACNET_STATUS_ERROR;
+        }
+        value->data_len = (uint16_t)len_value;
+        memcpy(value->data, apdu, len_value);
+    }
+
+    return (int)len_value;
+}
+
+/**
+ * @brief Decodes a context tagged constructed value type
+ * @param apdu - the APDU buffer
+ * @param apdu_size - the APDU buffer size
+ * @param tag_value - context tag number expected
+ * @param value - the value where the decoded data is copied into
+ * @return length of the APDU buffer decoded, or BACNET_STATUS_ERROR
+ */
+int bacnet_constructed_value_context_decode(
+    const uint8_t *apdu,
+    uint32_t apdu_size,
+    uint8_t tag_number,
+    BACNET_CONSTRUCTED_VALUE_TYPE *value)
+{
+    int apdu_len = 0;
+    int len, len_value;
+
+    if (!bacnet_is_opening_tag_number(
+            &apdu[apdu_len], apdu_size - apdu_len, tag_number, &len)) {
+        return BACNET_STATUS_ERROR;
+    }
+    /* find the matching closing tag to learn the length*/
+    len_value =
+        bacnet_enclosed_data_length(&apdu[apdu_len], apdu_size - apdu_len);
+    /* now update apdu_len with the opening tag length */
+    apdu_len += len;
+    /* constructed value */
+    len = bacnet_constructed_value_decode(
+        &apdu[apdu_len], apdu_size - apdu_len, len_value, value);
+    if (len < 0) {
+        return BACNET_STATUS_ERROR;
+    }
+    apdu_len += len;
+    if (!bacnet_is_closing_tag_number(
+            &apdu[apdu_len], apdu_size - apdu_len, tag_number, &len)) {
+        return BACNET_STATUS_ERROR;
+    }
+    apdu_len += len;
+
+    return apdu_len;
+}
+
+/**
+ * @brief Compare two constructed values
+ * @param value1 - the first value to compare
+ * @param value2 - the second value to compare
+ * @return true if value1 is the same as value2 up to the length of the data
+ */
+bool bacnet_constructed_value_same(
+    const BACNET_CONSTRUCTED_VALUE_TYPE *value1,
+    const BACNET_CONSTRUCTED_VALUE_TYPE *value2)
+{
+    if (value1->data_len != value2->data_len) {
+        return false;
+    }
+    if (value1->data_len > sizeof(value1->data)) {
+        return false;
+    }
+    if (memcmp(value1->data, value2->data, value1->data_len) == 0) {
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * @brief Copy one constructed value to another
+ * @param dest - the destination value
+ * @param src - the source value to copy to the destination
+ * @return true if the value is copied from src to dst
+ */
+bool bacnet_constructed_value_copy(
+    BACNET_CONSTRUCTED_VALUE_TYPE *dest,
+    const BACNET_CONSTRUCTED_VALUE_TYPE *src)
+{
+    memcpy(dest, src, sizeof(BACNET_CONSTRUCTED_VALUE_TYPE));
+    return true;
 }
 
 /**
@@ -4883,7 +5512,7 @@ int bacnet_array_encode(
  * @param array_index [in] array index to be decoded
  *    0 for the array size
  *    1 to n for individual array members
- *    BACNET_ARRAY_ALL for the full array to be read.
+ *    BACNET_ARRAY_ALL for the full array to be written.
  * @param decode_function [in] function to decode one property array element and
  * determine the length
  * @param write_function [in] function to write one property array element with
@@ -4954,6 +5583,94 @@ BACNET_ERROR_CODE bacnet_array_write(
     } else {
         /* array_index was specified out of range */
         error_code = ERROR_CODE_INVALID_ARRAY_INDEX;
+    }
+
+    return error_code;
+}
+
+/**
+ * @brief Decode a BACnetList property value and call a function for each
+ * element
+ * @param object_instance [in] BACnet network port object instance number
+ * @param array_index [in] array index to be decoded
+ *    0 for the list size - not permitted for a list
+ *    1 to n for individual array members - not permitted for a list
+ *    BACNET_ARRAY_ALL for the full list to be written
+ * @param decode_function [in] function to decode one property list element and
+ * determine the length
+ * @param add_function [in] function to add one property list element with
+ * the encoded value
+ * @param max_elements [in] number of elements in the list
+ * @param apdu [out] Buffer in which the APDU contents are built.
+ * @param max_apdu [in] Max length of the APDU buffer.
+ * @return BACNET_ERROR_CODE value
+ */
+BACNET_ERROR_CODE bacnet_list_write(
+    uint32_t object_instance,
+    BACNET_ARRAY_INDEX array_index,
+    bacnet_array_property_element_decode_function decode_function,
+    bacnet_list_property_element_add_function add_function,
+    BACNET_UNSIGNED_INTEGER array_size,
+    uint8_t *apdu,
+    size_t apdu_size)
+{
+    int len = 0;
+    BACNET_ERROR_CODE error_code = ERROR_CODE_SUCCESS;
+    size_t apdu_len;
+    BACNET_ARRAY_INDEX count = 0;
+
+    if (array_index == BACNET_ARRAY_ALL) {
+        /* verify all elements will fit in the BACnetLIST */
+        apdu_len = 0;
+        while (apdu_len < apdu_size) {
+            len = decode_function(
+                object_instance, &apdu[apdu_len], apdu_size - apdu_len);
+            if (len > 0) {
+                apdu_len += len;
+                count++;
+            } else if (len == 0) {
+                /* a non-empty list element must consume input */
+                error_code = ERROR_CODE_INVALID_DATA_TYPE;
+                break;
+            } else {
+                /* bad decode */
+                error_code = ERROR_CODE_ABORT_OTHER;
+                break;
+            }
+        }
+        if (error_code == ERROR_CODE_SUCCESS) {
+            if (count > array_size) {
+                /* maybe? what about duplicates? */
+                error_code = ERROR_CODE_NO_SPACE_TO_WRITE_PROPERTY;
+            }
+        }
+        if (error_code == ERROR_CODE_SUCCESS) {
+            /* empty the list */
+            (void)add_function(object_instance, NULL, 0);
+            /* add each unique element */
+            apdu_len = 0;
+            while (apdu_len < apdu_size) {
+                len = decode_function(
+                    object_instance, &apdu[apdu_len], apdu_size - apdu_len);
+                if (len < 0) {
+                    error_code = ERROR_CODE_ABORT_OTHER;
+                    break;
+                } else if (len == 0) {
+                    error_code = ERROR_CODE_INVALID_DATA_TYPE;
+                    break;
+                } else {
+                    error_code =
+                        add_function(object_instance, &apdu[apdu_len], len);
+                    if (error_code != ERROR_CODE_SUCCESS) {
+                        break;
+                    }
+                    apdu_len += len;
+                }
+            }
+        }
+    } else {
+        /* array-index was specified */
+        error_code = ERROR_CODE_PROPERTY_IS_NOT_AN_ARRAY;
     }
 
     return error_code;

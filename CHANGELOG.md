@@ -1,7 +1,7 @@
 # BACnet Stack ChangeLog
 
 BACnet open source protocol stack C library for embedded systems,
-Linux, MacOS, BSD, and Windows
+microcontrollers, Linux, macOS, BSD, and Windows
 
 All notable changes to this project will be documented in this file.
 
@@ -27,10 +27,822 @@ The git repositories are hosted at the following sites:
 * Secured npdu_is_expected_reply() function where the MS/TP reply matcher
   could have an out-of-bounds read. (#1178)
 
-### Added
-### Changed
 ### Fixed
+
+* Preserved remote BACnetAddress decoding and configured notification-recipient
+  addresses when integrating 1.4.7.
+* Fixed recipient comparison and list capacity handling so AddListElement and
+  RemoveListElement process all distinct recipients, including a full list.
+
+## [1.4.7] - 2026-11-04
+
+### Security
+
+* Secured the Calendar_Write_Property() function for the Date_List property.
+  The function now rejects a calendar entry length from
+  bacnet_calendar_entry_decode() that is not positive. Before, a Week-N-Day
+  entry with a bad octet string length could cause an infinite loop, memory
+  allocation without limit, or a read before the start of the buffer. The
+  function also checks the result of Calendar_Date_List_Add().
+  Added unit tests. (#1595)
+* Secured the TSM and h_apdu confirmed-reply handlers. A response with a
+  matching Invoke ID from a different address no longer frees the pending
+  client transaction. The handlers now compare the remote address of a routed
+  peer, not the MAC of the router. Fixed Send_GetEvent() to register the
+  destination and the pending transaction before it sends the request, and to
+  set the data-expecting-reply flag. (#1573)
+* Secured the ltrim() function in bacapp.c to stop at the NUL terminator. This
+  prevents a read past the end of a string that contains only trimmed
+  characters. Added NULL pointer checks to ltrim() and rtrim(). (#1568)
+* Secured the apps/sc-hub example by removing the ReinitializeDevice,
+  WriteProperty, WritePropertyMultiple, TimeSynchronization, and
+  UTCTimeSynchronization handlers. The default ReinitializeDevice password
+  is public in the source code, so any peer could restart the hub. (#1567)
+* Secured BACnet list writes to reject zero-byte elements and decode errors.
+  This prevents loops when list data is malformed or truncated. (#1535)
+* Secured router MS/TP NPDU parsing to reject packets without APDU data. (#1534)
+* Secured the Linux/BSD/Windows websocket by enforcing TLS client-certificate
+  verification in BACnet/SC. (#1503)
+* Secured buffer handling in bacnet_constructed_value_context_encode
+  to prevent overrun. Fixed buffer overrun in bacnet_constructed_value_decode
+  and validate using tests for oversized APDU. (#1510)
+
+### Added
+
+* Added the bacfile_record_count_callback_set() and bacfile_record_count()
+  functions to the File object. Added record count support to the POSIX,
+  RAM, and static RAM file backends. (#1566)
+
+### Changed
+
+* Changed the github/codeql-action version in the CodeQL workflow from 4.38.3
+  to 4.39.1. (#1594)
+* Changed the github workflows to use the ubuntu-24.04 runner image instead of
+  ubuntu-latest. This fixes the broken CI pipeline. Changed the pre-commit
+  exclude pattern to match only the .git folder.
+* Changed the github/codeql-action version in the CodeQL workflow from 4.37.7
+  to 4.38.3. (#1559)
+
+### Fixed
+
+* Fixed the COV handler to clear the invoke ID of a confirmed COV
+  subscription when the TSM frees the invoke ID. Added the
+  tsm_free_invoke_id_notification_add() function. The tsm_free_invoke_id()
+  function calls each registered callback when it frees a valid invoke ID.
+  Before, a renew, cancel, or expiry of an old subscription could free a new
+  transaction with the same invoke ID. (#1592)
+* Fixed the mstimer based date and time clock to keep the sub-second
+  remainder. Added the mstimer_restart_unit() function. The function moves
+  the timer start forward by whole units of elapsed time and returns the
+  number of whole units. Changed the mstimer_restart() function back to
+  return void. The clock now starts at 1900-01-01 (Monday) 00:00:00.00.
+  Added unit tests. (#1585)
+* Fixed the Analog Output COV value list to encode the Overridden flag of
+  the object. Before, the flag was always false. The object now saves the
+  Present_Value in Prior_Value when Out_Of_Service, Overridden, or the fault
+  state changes. Added unit tests. (#1584, #1591)
+* Fixed ReadProperty of a routed Device object. The Object_Identifier
+  property now returns the instance of the addressed routed Device and not the
+  instance of the gateway Device. The instance check of a routed Device now
+  compares the requested instance with the addressed Device only, and it does
+  not change the current Device index. A request for the instance of another
+  Device in the routing table now returns UNKNOWN_OBJECT. Fixed the
+  Object_Name WriteProperty of a routed Device to reject a name that is too
+  long for the stored name buffer. Added unit tests for the routed Device
+  functions in gw_device.c. (#1583)
+* Fixed the link error "undefined reference to
+  datetime_utc_offset_minutes_set" in the Linux, BSD, and Windows ports. Added
+  the datetime_utc_offset_minutes_set() function to the datetime-init.c file of
+  each port. It returns false because the time zone of the host operating
+  system is authoritative.
+* Fixed the Device_UTC_Offset_Set() function. It now passes the value to
+  datetime_utc_offset_minutes_set(). The UTC_Offset WriteProperty in the
+  Device object and in apps/piface accepts -1440 to +1440 minutes. It
+  returns WRITE_ACCESS_DENIED when the clock refuses the value. Changed
+  bacnet_basic_init() to always register the TimeSync and UTCTimeSync
+  handlers, with datetime_timesync() as the default set callback. The
+  1-second task of the basic server calls handler_timesync_task() when
+  BACNET_TIME_MASTER is defined. Added unit tests. (#1579)
+* Fixed the mstimer based date and time clock. It now stores the local
+  standard time. The datetime_local() function adds 60 minutes when DST is
+  active, so a DST changeover takes effect on the next read. Added the
+  datetime_standard(), datetime_standard_set(), and datetime_init_defaults()
+  functions. The datetime_init() function now initializes only once. Fixed the
+  comments of datetime_utc_to_local() and datetime_local_to_utc() to state
+  that the UTC offset is in minutes west of UTC. Added unit tests. (#1578)
+* Fixed the Linux datetime-init.c file. The time offset now keeps
+  microsecond resolution. Before, the offset could leave the tv_usec field
+  out of range, and the hundredths field of datetime_local() was wrong after
+  a TimeSynchronization. (#1577)
+* Fixed the Linux dlmstp_init() function to use a const pointer for the
+  interface name from RS485_Interface(). This removes a discarded-qualifiers
+  compiler error.
+* Fixed the bacfile_posix_write_record_data() function to ignore one trailing
+  newline in the record data. The function still rejects a newline in any
+  other position. (#1570)
+* Fixed the BACnetTimerStateChangeValue no-value [0] encoding. The encoder
+  now writes a context-tagged Null as one primitive tag with length 0.
+  Fixed bacnet_timer_value_decode() to check the decoded length against
+  apdu_size to prevent an out-of-bounds read. Fixed the BACnetHostAddress
+  none [0] and BACnetLogRecord null-value [7] decoders to reject a
+  context-tagged Null with a length that is not 0. (#1569)
+* Fixed the AtomicReadFile and AtomicWriteFile services to conform to
+  ANSI/ASHRAE 135-2024 Clauses 14.1 and 14.2 for record access.
+  AtomicReadFile accepts any non-negative start record and returns
+  INVALID_FILE_START_POSITION when the start record is beyond the last
+  record. AtomicWriteFile reports record write errors, rejects a start record
+  less than -1, and returns the actual start record when it appends.
+  Fixed the POSIX, RAM, and static RAM file backends for record access. (#1566)
+* Fixed dst_active() to support Southern Hemisphere DST ranges, where the
+  begin month or date is after the end month or date. Fixed dst_active() to
+  return false for dates that do not exist, such as February 31st. (#1555)
+* Fixed missing Out_Of_Service getter and setter functions for Positive
+  Integer Value. Added PositiveInteger_Value_Out_Of_Service() and
+  PositiveInteger_Value_Out_Of_Service_Set(). ReadProperty and WriteProperty
+  use these functions. (#1550)
+* Fixed the Notification Class Priority property to be a BACnetARRAY in
+  the property list. WriteProperty now accepts writes to single elements
+  of Priority. (#1551)
+* Fixed apps/mstpcap to exit when Wireshark sends --extcap-cleanup-postkill.
+  Wireshark 4.6 waits for this process after it stops an MS/TP capture.
+* Fixed missing "--version" option in various example applications. (#1539)
+* Fixed missing public Units getter and setter for Positive Integer Value.
+  (#1538)
+* Fixed a global buffer overflow in the memcopy unit test by using arrays
+  for test data. (#1525)
+* Fixed RAM file system scans to stop at the remaining buffer size and at
+  unterminated records. Fixed cleanup to free record data. (#1525)
+* Fixed the static RAM file system test to keep registered data for the
+  program lifetime. (#1525)
+* Fixed VMAC cleanup to release old lists and entries. Fixed VMAC add failure
+  handling to release an allocated entry. (#1525)
+* Fixed Network Port unit tests to release keylists after each test. (#1525)
+* Fixed BVLC unit tests to release allocated BDT and FDT test arrays. (#1525)
+* Fixed BIT and _BV macros to use unsigned shifts. (#1525)
+* Fixed bit-string comparison to prevent an out-of-bounds read at the end of
+  the bit string. (#1525)
+* Fixed BACnet data-code tests to use valid shift counts and buffer sizes for
+  values up to 64 bits. (#1525)
+* Fixed BACnet data-code tests to avoid signed integer overflow at the limits
+  of the signed integer range. (#1525)
+* Fixed fixed-point conversion and division to avoid signed left-shift
+  undefined behavior. (#1525)
+* Fixed fixed-point exponent handling to limit the shift count and use an
+  unsigned value. (#1525)
+* Fixed BACnet/SC encoding and unit tests to avoid NULL pointers with
+  zero-length memcpy and memcmp calls. (#1525)
+* Fixed bit-string writes to reject values that exceed the configured capacity
+  limit. (#1525)
+* Fixed MS/TP reception to reject oversized PDUs and wait correctly for queued
+  packets. Fixed the MS/TP thread to prevent a busy loop when the station MAC
+  is greater than 127. Added Linux MS/TP unit tests. (#1521)
+* Fixed BACnet/IP socket cleanup to avoid closing the same socket twice on
+  Linux, BSD, and Windows. (#1533)
+* Fixed Linux and BSD MS/TP time handling at the nanosecond boundary. (#1530)
+* Fixed datalink environment parsing to reject out-of-range port and MS/TP MAC
+  address values. (#1532)
+* Fixed Device WriteProperty range checks for APDU retries, APDU timeout, and
+  vendor identifier. (#1531)
+* Fixed MSV and MS-Input Present_Value width and write-range validation. (#1522)
+* Fixed inverted NAT anti-loop check in BBMD BDT/FDT forwarding. (#1520)
+* Fixed bacnet_basic_task() to run the TSM and address-cache timers. (#1524)
+* Fixed Analog Output and Binary Output priority-array accessors to guard
+  against NULL when the object instance is unknown. (#1523)
+* Fixed decoding of COBS frames in-place at offset 0. Previously any
+  payload whose encoded+decoded length exceeded the input buffer
+  was rejected as BadCRC, even though the encoded frame itself fit
+  comfortably in the buffer. (#1519)
+* Fixed basic Trend Log object by rejecting ReadRange by-position RefIndex 0
+  and non-positive count, and guard against an entry index below 1 as a
+  defense-in-depth measure. (#1517)
+* Fixed the Relinquish_Default COV trigger in Output objects. (#1496)
+* Fixed the Write Property Multiple to reject priority 0. (#1494)
+* Fixed the basic Multistate Output object to reserve priority 6 and reject
+  writes to it. (#1493)
+* Fixed the basic Analog Output object to reserve priority 6 and reject
+  writes to it. (#1492)
+* Fixed Network Port object IPv4 to use the actual IPv4 settings
+  instead of 0.0.0.0 due to calling dlenv_network_port_bip_init()
+  before calling datalink_init(). (#1491)
+* Fixed the CharacterString Value object changed flag that was able to
+  be cleared by writing an unchanged value to it. (#1484)
+
 ### Removed
+
+* Removed the Send_GetEvent_Global() function. GetEventInformation is a
+  confirmed service and cannot be broadcast. (#1573)
+
+## [1.4.6] - 2026-08-28
+
+### Security
+
+* Secured the apps/ptransfer demo which used deprecated API by removing it.
+* Secured bacnet_enclosed_data_length() against signed integer overflow while
+  accumulating tag lengths: the guards bounded each length value against
+  INT_MAX but not the running sums, so a tag claiming a length near INT_MAX
+  overflowed len, total_len and apdu_len. (#1468)
+* Secured bvlc_encode_header() by increasing minimum PDU size to prevent
+  buffer overflow. (#1467)
+* Secured bacnet_enclosed_data_length() function to prevent integer overflow
+  resulting in too small length which results in heap overflow. (#1466)
+* Secured the apps/router by validating BVLC framing and improving error
+  handling in dl_ip_recv function. (#1451)
+* Secured bacnet_octet_string_decode and bacnet_character_string_decode
+  to handle NULL store and return error when exeeding store capacity.
+  Fixed atomic file service request decoding to return appropriate error
+  for buffer overflow. (#1440)
+* Secured AtomicReadFile and AtomicWriteFile service by forcing errors when
+  file access methods supported are mismatched from requested. (#1439)
+* Secured apps/router by preventing buffer overflow in I-Am-Router-To-Network
+  message handling. (#1438)
+* Secured BACnet/SC websocket to require valid OpenSSL client certificate
+  for websocket server connections. (#1436)
+* Secured BACnet/SC when'More Options Follow' flag is set to handle incomplete
+  option list. (#1435)
+* Secured BACnet/SC by adding optional support for self-signed server
+  certificates in BACnet/SC clients by using a single runtime setter,
+  disabled by default. Added BACNET_SC_SELFSIGNED_ENABLED environment
+  variable for example apps, disabled by default. (#1434)
+* Secured BACnet/SC by adding fragment length validation for websocket. (#1433)
+* Secured an MS/TP implementation COBS frame decoding buffer overflow,
+  and added unit test for tight buffer handling. (#1425)
+
+### Fixed
+
+* Fixed Network Port remote BBMD address setting to allow clearing of
+  previously set value in Network_Port_FD_BBMD_Address_Write. (#1482)
+* Fixed BBMD handler to send Delete-Foreign-Device to the BBMD, not a
+  zeroed address. (#1457)
+* Fixed wire data length for COBS extended frames in apps/mstpcap by
+  skipping CRC in-place modifications in the MSTP receive state machine
+  for raw captures. Changed MSTP forced reply-postponed handling
+  logic in MSTP master state machine. Updated COBS decode tests to
+  ensure guard bytes are preserved and handle tight buffer
+  scenarios. Changed MSTP MAX_APDU 1476 to ensure apps/mstpcap can
+  receive full-size extended frames. (#1453)
+* Fixed BACnet/SC network port object by updating certificate file property
+  handling to use object ID encoding. (#1447)
+* Fixed missing bounds check when parsing Weekly_Schedule day entries
+  from ASCII (#1432)
+
+### Removed
+
+* Removed unused Network_Port_SC_Direct_Connect_Accept_URIs_Dirty_Set function.
+
+## [1.4.5] - 2026-07-04
+
+### Security
+
+* Secure SCFailedConnectionRequest and SCDirectConnection decoder by
+  adjusting the apdu size calculation. (#1413)
+* Secured lighting_command_decode out-of-bounds read, and enforce the
+  FADE_TO and RAMP_TO required levels. (#1412)
+* Secured the basic RAMFS by checking read-only property for file size
+  setting and zero new memory during realloc to prevent data leaking. (#1411)
+* Secured the basic RAMFS to prevent buffer overrun during consecutive
+  record appends and prevent heap out-of-bounds read during record
+  replacement. (#1408)
+* Secured Life Safety Zone member handling for write property. (#1410)
+* Secured rpm_ack_decode_service_request buffer overflow by validating data
+  length and remaining bytes. Added unit tests for
+  handler_read_property_multiple_ack decoder paths. (#1395)
+* Secured BACnet/SC short proprietary option headers using BVLC-SC option
+  header validation and rejecting proprietary options with hdr_len < 3
+  (minimum vendor-id + option-type). Made proprietary option decode
+  initialize outputs and only read vendor-id/option-type when hdr_len >= 3.
+  Added a regression test that injects a malformed proprietary option
+  and asserts decode fails with ERROR_CODE_HEADER_ENCODING_ERROR. (#1396)
+* Secured apps/router-mstp and apps/router-ipv6 routing, introducing
+  routed_npdu_apdu_encode() with an explicit oversized-PDU drop check.
+  Fixed protocol-version access. (#1392)
+* Secured the network control handler in the router-ipv6 and router-mstp apps
+  to ensure proper offset calculation and prevent buffer overrun. (#1387)
+* Secured the basic device object which had a expired stack frame
+  string use.  Changed all the writable device object character strings
+  to be declared as BACNET_CHARACTER_STRING types. This prevents use of
+  expired stack frame buffers.
+* Secured rpm_decode_object_property by fixing a DoS vulnerability
+  for malformed RPM requests. (#1374)
+* Secured bsc_node_parse_urls() by fixing buffer overflows by using relative
+  lengths and adding array bounds checks before every write. Added test-only
+  shim for bsc_node_parse_urls() to support unit testing. (#1365) (#1369)
+* Secured apps/epics by preventing a buffer overflow in ProcessRPMData,
+  resolving destination slot for property values. (#1366) (#1409)
+* Secured address_list_encode() function buffer overrun by using
+  existing BACnetAddressBinding encoding function for length check
+  and refactoring. Added unit test for validation.(#1363)
+* Secured AtomicReadFile/AtomicWriteFile logic and underlying file backends
+  by adding explicit invalid-start-position guards which reject negative
+  and out-of-range positions/records. (#1362)
+
+### Fixed
+
+* Fixed event_notify_decode_service_request() error handling and check
+  for change of reliability.
+
+## [1.4.4] - 2026-05-26
+
+### Security
+
+* Secured Loop object internal Read_Property function buffer overflow. (#1355)
+* Secured Life Safety Point and Zone Read_Property of accepted-modes property
+  buffer overflow. (#1354)
+* Secured Notification Class object AddListElement and RemoveListElement stack
+  based buffer overflow. (#1353)
+* Secured Timer object State_Change_Values property self-reference that
+  caused uncontrolled recursion. (#1347)
+* Secured Channel object member self-reference that caused uncontrolled
+  recursion. Changed Channel property handling to use device object
+  property reference and unsigned value specific decoders. Fixed handling
+  of Write_Status in Channel_Write_Members to properly reflect success
+  or failure of property writes. (#1345)
+* Secured AtomicReadFile-ACK Record-Access Encoder by initializing
+  BACNET_CHARACTER_STRING and OCTET_STRING to prevent uninitialized
+  usage and conditional information disclosure. (#1344)
+* Secured AtomicReadFile and AtomicWriteFile callbacks into bacfile.c
+  by adding null checks and fixing out-of-bounds read/write.(#1344)
+* Secured WriteProperty to Structured View subordinate-list that caused a NULL
+  pointer dereference in bacnet_device_object_reference_decode(). (#1321)
+* Secured AtomicReadFile handler by implementing bounds checks for
+  RecordCount stack based out-of-bounds write. (#1340)
+
+### Fixed
+
+* Fixed _WIN32_WINNT definition for IPv6 compatibility on Windows.
+
+## [1.4.3] - 2026-04-16
+
+### Security
+
+* Secured various BACnet type and service request decoders by replacing
+  deprecated decoders. Secured ReadProperty-Ack decoder, Trend Log object
+  TL_fetch_property() function, WritePropertyMultiple service decoders,
+  TimeSynchronization-Request decoder, ReadPropertyMultiple-Request and
+  ReadPropertyMultiple-Ack decoders, ConfirmedPrivateTransfer-Request
+  and UnconfirmedPrivateTransfer-Request decoders, Add/Remove ListElement
+  service request decoder, I-Have-Request service decoder, BACnetEventState
+  change-of-state decoder, BACnetCredentialAuthenticationFactor decoder,
+  BACnetPropertyState decoder, BACnetAssignedAccessRights decoder,
+  LifeSafetyOperation-Request service decoder, BACnetAuthenticationFactor
+  decoder in the Crediential Data Input object. (#1244)
+* Secured BVLC decoder by replacing deprecated primitive decoder usage. (#1241)
+* Secured decoding length underflow in wp_decode_service_request() and
+  bacnet_action_command_decode() which had similar issue. (#1231)
+* Secured Schedule_Weekly_Schedule_Set() the example schedule object
+  by fixing stack buffer overflow. The memcpy was using
+  sizeof(BACNET_WEEKLY_SCHEDULE) instead of sizeof(BACNET_DAILY_SCHEDULE),
+  causing it to read 6784 bytes from a 968-byte source buffer, leading
+  to stack buffer overflow and segmentation fault in the test_schedule
+  unit test. (#1222)
+* Secured BACnet file object pathname received from BACnet AtomicWriteFile
+  or ReadFile service used without validation which was vulnerable to
+  directory traversal attacks. (#1197)
+* Secured ubasic interpreter tokenizer_string() and tokenizer_label()
+  off-by-one buffer overflow when processing string literals longer
+  than the buffer limit.
+  Fixed ubasic potential string buffer overflows by using snprintf.
+  Fixed ubasic label strings to use UBASIC_LABEL_LEN_MAX as buffer limit.
+  Fixed ubasic string variables to initialize with zeros.
+  Fixed compile errors when UBASIC_DEBUG_STRINGVARIABLES is defined.
+  Added ubasic string variables user accessor API and unit testing. (#1196)
+
+### Fixed
+
+* Fixed C undefined behavior in decode_signed32(), decode_signed24(),
+  and decode_signed16() functions. CWE-758 — Undefined Behavior. (#1300)
+* Fixed conditional compilation of mstp.c and mstptext.c based
+  on BACDL_MSTP option (#1229)
+* Fixed bacfile-posix file write to return the number of bytes written. (#1223)
+* Fixed NULL handling in CharacterString sprintf which caused an endless
+  loop. (#1189)
+* Fixed a regression in the rpm_ack_object_property_process() function
+  that prevented proper parsing of multi-object ReadPropertyMultiple ACK
+  responses. The bug was introduced in PR (#765) and caused the function
+  to incorrectly return ERROR_CODE_INVALID_TAG after processing the first
+  object, even when additional valid objects were present in the response.
+  Added tests that use rpm_ack_object_property_process() with a multi-object
+  RPM ACK to verify the fix and prevent regression. (#1183)
+* Fixed the BACnetChannelValue coercion function to include all the coercions,
+  no coercions, and invalid datatypes described in Table 12-63 of the Channel
+  object.  Expanded unit testing code coverage for BACnetChannelValue. (#1181)
+* Fixed the Channel object to handle all data types that do not need
+  coercion when written. Fixed present-value when no value is able to
+  be encoded. (#1176)
+* Fixed datetime integer overflow on 8-bit AVR compiler (#1162)
+
+## [1.4.2] - 2025-11-15
+
+### Security
+
+* Secured BACnetAuthenticationFactorFormat decoding by refactoring deprecated
+  functions and validating with unit testing. (#1127)
+* Secured UnconfirmedEventNotification-Request and
+  ConfirmedEventNotification-Request, BACnetNotificationParameters,
+  and BACnetAuthenticationFactor decoding by refactoring deprecated
+  functions and validating with unit testing. (#1126)
+* Secured I-Am request encoding and decoding, and updated the example apps
+  and handlers to use secure version of I-Am decoder. (#1080)
+* Secured GetEventInformation-Request and -ACK decoder and encoder. (#1026)
+
+### Added
+
+* Added a basic creatable Loop object with PID control. Integrated into
+  the basic device object and server examples. (#1141)
+* Added defines for lighting output object present-value special values. (#1137)
+* Added get copy API to timer object for state-change-value (#1134)
+* Added Audit Log and Time Value objects to basic device and builds. (#1128)
+* Added ListElement service callback for storing data. (#1128)
+* Added a basic timer object type example. (#1123)
+* Added BACnetLIST utility for handling WriteProperty to a list. (#1123)
+* Added Device_Object_Functions() API to return basic object API table
+  of functions for all objects. Added Device_Object_Functions_Find() API
+  to enable override of basic object API function. (#1115)
+* Added new enumerations, text, BACnetARRAY and BACnetList from
+  protocol-revision 30 (#1114)
+* Added a context variable in basic object data structure and API
+  to get or set the context pointer. (#1111)
+* Added uBASIC+BACnet README document to describe the programming language,
+  porting, and integration. (#1108)
+* Added API to output objects for priority-array property value
+  inspection. (#1096)
+* Added lighting command refresh from tracking value API. (#1094)
+* Added MS/TP statistics counters for BadCRC and Poll-For-Master. (#1081)
+* Added Lighting Output API to implement override for HOA control.
+  Integrated lighting command overridden behavior into the lighting
+  output object and added Overridden status flags API.
+  Added Lighting Output API to implement a momentary override
+  to the output that is cleared at the next lighting command. (#1086)
+* Added Trim_Fade_Time, High_End_Trim, Low_End_Trim, Last_On_Value
+  and Default_On_Value properties to lighting output object.
+  Added TRIM_ACTIVE flag to lighting command.
+  Added Last_On_Value and Default_On_Value
+  to lighting command for restore and toggle. (#1086)
+* Added bacnet_recipient_device_set() and bacnet_recipient_address_set()
+  API. (#1083)
+* Added MS/TP datalink option to BACnet basic server example. (#1077)
+* Added fixups to Microsoft Visual Studio build: added server-mini, etc. (#1061)
+* Added WriteProperty to GTK Discover app.  For enumerated properties,
+  the property text is converted to an integer.  For commandable object
+  properties (present-value), priority is encoded after the value
+  or null using @ symbol.
+* Added dynamic and static RAM file systems to use with file objects. (#1058)
+* Added check for read-only during AtomicWriteFile service API for
+  BACnet File object. (#1058)
+* Added simple project for GTK BACnet Discovery Application. (#1064) (#1065)  (#1070)
+* Added BACnet Zigbee VMAC table and unit test. (#1054)
+* Added BACnet Zigbee Link Layer (BZLL) with stubs. (#1052)
+* Added a debug print when tsm retries. (#1040)
+* Added bvlc_delete_from_bbmd() API to unregister as a foreign device
+  and become normal (not foreign). (#1041)
+* Added host_n_port_to_minimal() API to support ipv4 address. (#1039)
+* Added BACnetErrorCode text for new enumerations.
+* Added known property decoding in UnconfirmedCOVNotification handler. (#1030)
+* Added the ability for apps/ucov to send property specific application
+  tagged data using -1 argument for tag. (#1030)
+* Added the ability to write to the mstp mac address and link speed
+  property values in the basic network port object. (#1025)
+* Added new error-code enumerations from 135-2024 BACnet.
+* Added new BACnetPropertyState enumerations from 135-2024 BACnet.
+* Added a basic example Auditlog object. (#458)
+* Added You-Are and Who-Am-I encoding, decoding, unit tests, and command
+  line applications bacyouare and bacwhoami. Added You-Are handler and
+  integrated with apps/server example with JSON printout. (#1024)
+* Added object type and services supported BACnetBitString sizes for
+  protocol revision 25-30. (#1020)
+* Added new BACnet text for BACnetLifeSafetyMode, BACnetLifeSafetyOperation,
+  BACnetRestartReason, BACnetNetworkType, BACnetNetworkNumberQuality,
+  BACnetNetworkPortCommand, BACnetAuthenticationDecision,
+  BACnetAuthorizationPosture, BACnetFaultType, BACnetPriorityFilter,
+  BACnetSuccessFilter, and BACnetResultFlags. (#1020)
+* Added new BACnetPropertyIdentifier, BACnetEngineeringUnits, BACnetEventState,
+  BACnetRestartReason, BACnetLifeSafetyMode, BACnetLifeSafetyOperation,
+  BACnetLifeSafetyState, BACnet_Services_Supported, BACnetLightingOperation,
+  BACnetBinaryLightingPV, BACnetNetworkPortCommand,
+  BACnetAuthenticationDecision, BACnetAuthorizationPosture, BACnetFaultType,
+  BACnetPriorityFilter, BACnetResultFlags, and BACnetSuccessFilter
+  enumerations. (#1020)
+* Added more writable properties to Analog, Binary, and Multistate Output
+  objects. (#1012)
+* Added missing API defined in header into ports/win32/dlmstp.c module,
+  added a PDU queue and refactored receive thread, and refactored MS/TP
+  timing parameters. (#1003)
+* Added missing API defined in header into ports/linux/dlmstp.c module,
+  and refactored MS/TP timing parameters. (#1003)
+* Added missing API defined in header into ports/bsd/dlmstp.c module,
+  and refactored MS/TP timing parameters. (#1003)
+* Added Egress_Time integration during the blink-warn and warn-relinquish
+  lighting operations. (#1008)
+* Added writable properties lighting-command-default-priority, egress-time,
+  blink-warn-enable, and relinquish-default. (#1008)
+* Added schedule object WriteProperty handling for effective-period,
+  list-of-object-property-references and exception-schedule properties. (#1000)
+* Added multiple uBASIC program objects to stm32f4xx example port. (#995)
+* Added more API for BACnet basic server device object. (#994)
+* Added the weekly-schedule property write in basic schedule object. (#990)
+* Added uBASIC-Plus program object example to STM32F4xx. (#967)
+* Added guards in create object initialization to prevent memory leaks. (#965)
+
+### Changed
+
+* Changed enumerations for BACnetNetworkPortCommand where there was a conflict
+  with final assigned values in multiple addenda. (#1124)
+* Changed CharacterString_Value_Out_Of_Service_Set() function to remove
+  confusion about an assignment inside an if-statement. (#1113)
+* Changed device object unit test to use common read-write property test.
+  Extended the basic BACnet device object example API.
+  Added BACnet/IP and COV test mocks to enable device object testing
+  with less dependencies. (#1106)
+* Changed Who-Am-I and You-Are JSON handlers to eliminate dynamic
+  memory allocation for model and serial number strings,
+  improving memory management and simplifying code. (#1089)
+* Change stm32f4xx example to use static RAM file system. (#1058)
+* Changed the bacnet file object to be storage agnostic by refactoring
+  and using callbacks. (#1056)
+* Changed ReadRange by-position and by-sequence encoding by refactoring
+  into a common module. (#1028)
+* Changed default MS/TP APDU to 480 to avoid extended frames by default. (#1003)
+* Changed mirror script to improve debugging. (#968)
+* Changed dlenv to support multiple datalinks via environment variable. (#966)
+
+### Fixed
+
+* Fixed the apps/blinkt example project to control 8 lighting outputs.(#1143)
+* Fixed the sequence of BACnet/SC datalink initialization that was
+  broken during datalink environment changes and POSIX file refactoring.
+  Refactored the UUID and VMAC random functions into port specific
+  since stdlib rand() is not random and caused duplicate UUID and VMAC
+  preventing BACnet/SC from forming any stable connections.
+  Enabled debug in BACnet/SC datalink when BUILD=debug used.(#1142)
+* Fixed WPM workaround for BTL Specified Test 9.23.2.X5 by reverting.(#1140)
+* Fixed the API integration for the additional datatypes now supported
+  in the Channel object by adding CHANNEL_VALUE_ALL to enable and test. (#1135)
+* Fixed the error class returned for AlarmAcknowledgment (#1131)
+* Fixed object creation failure when create is called before init. (#1122)
+* Fixed octetstring_copy_value() and added unit tests. (#1121)
+* Fixed the MS/TP compare DER function which can now include the NPDU network
+  priority in the comparison. (#1119)
+* Fixed basic program object internal datatype for reason-for-fault
+  and change properties. (#1110)
+* Fixed compile errors in basic/server/device when BACAPP_TIMESTAMP
+  or Channel object are not enabled. (#1109)
+* Fixed units property declaration in basic Analog Input header file to be
+  uint16_t instead of uint8_t. Added range checking of units property
+  in example objects WriteProperty handler. (#1107)
+* Fixed Lighting Output object STOP lighting command so that it sets
+  the present-value. (#1101)
+* Fixed the lighting command RAMP TO ramp rate to always clamp within
+  0.1 and 100.0 to avoid endless rate of 0.0. (#1100)
+* Fixed Lighting Output step operations mixup. (#1099)
+* Fixed Lighting Output step operations to set the Priority_Array slot. (#1098)
+* Fixed the lighting output objects current priority comparison during
+  lighting commands by using priority 17 for relinquish default
+  instead of 0. (#1097)
+* Fixed CMake Error in libwebsocket: Compatibility with CMake < 3.5 has
+  been removed from CMake (#1095)
+* Fixed Lighting Output Relinquish values. (#1094)
+* Fixed copied code that no longer needs static function scope variables
+  for text names. (#1092)
+* Fixed compiler warning format '%u' expects argument of type 'unsigned int',
+  but argument 4 has type 'uint32_t' {aka 'long unsigned int'}
+  [-Werror=format=] by casting or increasing format specifier size
+  and casting. (#1092)
+* Fixed Lighting_Command to ignore write priority and use its own. (#1086)
+* Fixed BACnetLightingOperation reserved range. (#1086)
+* Fixed missing prototype warning in lighting.c module.
+* Fixed AddListElement and RemoveListElement which were checking
+  the wrong return value from Device object. Fixed decoding of
+  ListElement Tag 0: Object ID instance. (#1083)
+* Fixed Notification_Class_Add_List_Element() and
+  Notification_Class_Remove_List_Element() element counter index
+  and empty slot detection. (#1083)
+* Fixed win32 builds where UNICODE is defined. The code now uses CreateFileA
+  instead of CreateFile due to ANSI-C filenames. (#1076)
+* Fixed the usage of index vs instance in the basic trend log object
+  example. (#1074)
+* Fixed bacapp_encode_context_data_value() to enable all non-primative
+  value context encoding by removing the filter. (#1075)
+* Fixed point-to-point VPN tunnel sockets for BACnet/IP by using
+  IFF_POINTTOPOINT flag when getting the broadcast address. (#1066)
+* Fixed missing text sprintf for Network Port object BACnetNetworkType,
+  BACnetNetworkNumberQuality, and BACnetProtocolLevel enumerations. (#1069)
+* Fixed missing enumeration text for Program object: BACnetProgramError,
+  BACnetProgramState, and BACnetProgramRequest (#1068)
+* Fixed missing enumeration text for BACnetNodeType, BACnetSilencedState,
+  BACnetLoggingType (#1067)
+* Fixed bacfile_count() function return type (#1058)
+* Fixed the signed value for start position and start record in BACnet
+  file object abstraction. (#1057)
+* Fixed the Linux DLMSTP standalone test application Makefile. (#1055)
+* Fixed ISO C90 forbids mixed declarations and code warning.(#1053)
+* Fixed the MS/TP invalid frame counter that was incremented for valid
+  frames not for us.(#1053)
+* Fixed the ports/linux MS/TP by adding receive buffers, maximizing
+  the thread priority, locking the mutex, iterating over queued replies
+  to find a match, and sleeping before replying to enable the application
+  to provide a reply. (#1051)
+* Fixed the Microsoft Visual Studio compile environment. (#1050)
+* Fixed the use of uninitialized local variables in COV handlers. (#1049)
+* Fixed MS/TP zero-config FSM getting stuck when duplicate address is
+  detected. (#1048)
+* Fixed issues on FreeBSD with CMake build for BSC and IPv6 datalinks. (#1046)
+* Fixed Network_Port_Changes_Discard() and added missing bip_get_interface()
+  and Device_Time_Of_Restart() API. (#1038)
+* Fixed bbmd_register_as_foreign_device() when only BBMD_CLIENT_ENABLED
+  and not  BBMD_ENABLED. (#1032)
+* Fixed GetEvent usage of linked list by initializing next in all
+  the examples and unit test. (#1026)
+* Fixed usage of Keylist_Data_Add() return value in Calendar,
+  CharacterString Value, Load Control, and BACnet/SC Network Port
+  objects. (#1016)
+* Fixed BACnet/IP initialization on a network interface where the system
+  reports the interface's unicast IP address as being the same as its
+  broadcast IP address (e.g., utunX interfaces for VPNs on macOS). (#1011)
+* Fixed ports/xplained conversion of double warning. (#1004)
+* Fixed BACNET_USE_DOUBLE usage in AVR ports. (#1004)
+* Fixed integer out-of-range in AVR port. (#1004)
+* Fixed missing function prototype for whois_request_encode(). (#1004)
+* Fixed Linux MS/TP 76800 bitrate for Linux 2.6.20+ circa 2007 and added
+  get/set API for config. (#1007)
+* Fixed network port object to accept host name option of host-n-port
+  writes. (#997) (#1001)
+* Fixed missing exports in bacnet/basic header files. (#996)
+* Fixed NDPU comparison functions that were missing segment-ack PDU. (#991)
+* Fixed WriteProperty NULL bypass which is only for present-value property
+  of commandable objects. (#984)
+* Fixed the ghost Device ID 0 in the I-Am response when the actual
+  routed devices are less than the MAX_NUM_DEVICES for gateway device. (#981)
+* Fixed BACnetGroupChannelValue encoding and decoding of BACnetChannelValue
+  which was deemed errata by BACnet standard committee. (#980)
+* Fixed some INTRINSIC_REPORTING #ifs in AV and BV basic objects. (#977)
+* Fixed network specific original broadcast for IP in apps/router. (#976)(#989)
+
+## [1.4.1] - 2025-04-11
+
+### Security
+* Secured ReadRange service codecs. Added ReadRange unit testing.
+  Secured ReadRange-ACK handler to enable APDU size checking. (#957)
+* Secured BACnet/SC URL handling by changing all the sprintf
+  to snprintf which ensures null string endings. (#936)
+* Secured win32 port of localtime by using secure OS API functions
+  when compiled with MSVC. (#936)
+* Secured SubscribeCOVProperty decoder. Changed datatype of monitoredProperty
+  in struct BACnet_Subscribe_COV_Data. (#892)
+* Secured the BACnet Who-Request decoder by changing deprecated decode
+  functions. (#891)
+
+### Added
+
+* Added the option to specify a target destination for
+  apps/server-discover. (#958)
+* Added Program object task state transitions from request and callbacks. (#960)
+* Added write present value callbacks for Analog Value and Integer Value
+  basic object examples. (#956)
+* Added BACNET_IP_BROADCAST_USE_INADDR_ANY ifdef option for apps/router
+  network interface port binding. (#953)
+* Added null parsing to weekly-schedule writes. (#954)
+* Added BACnet BACnet Testing Laboratories Implementation Guidelines
+* Added bacmini example app with minimal analog and binary objects. (#934)
+* Added bacnet-basic from zephyr project to create basis for apps/server-basic
+  bacbasic example. (#933)
+* Added Send_I_Am_Broadcast() function to Who-Is handler so that
+  other Send_I_Am() will honor DCC Disable-Initiatiation. (#918)
+* Added simple script to aid in mirror the Github repository with Sourceforge.
+* Added unit test while reading all object properties to flag properties
+  not in the property-list. (#910)
+* Added enumeration for last-property used in unit testing. (#910)
+* Added missing reliability property in the basic multistate output
+  object example. (#910)
+* Added an optional MS/TP automatic baudrate detection option into
+  the core MS/TP state machine. (#900)
+* Added linked list of lighting-command notification callbacks. (#893)
+* Added bvlc6.sh script to enable foreign-device-registration for
+  client tools. (#889)
+* Added check for zero length buffer size in primitive decoders
+  that returns zero to enable simpler complex value optional
+  element decoding. (#876)
+* Added bitstring-bits-used-set API to use in audit-log status bits (#879)
+
+### Fixed
+
+* Fixed debug printf warnings in BACnet/SC modules. (#963)
+* Fixed MS/TP lost-token-counter that was lost during refactoring. (#962)
+* Fixed duplicate code by removal in apps/readprop. (#959)
+* Fixed ReadRange app to read and pretty-print a Trend Log log-buffer (#947)
+* Fixed bip cleanup to enable initializing interfaces after cleanup. (#949)
+* Fixed configure script and removed aptfile duplicity. (#946)
+* Fixed the COV for Analog Input and Analog Value objects when
+  fault is detected in Reliability property. (#943)
+* Fixed WriteProperty error code for PROP_FD_BBMD_ADDRESS and
+  PROP_FD_SUBSCRIPTION_LIFETIME properties. (#925)
+* Fixed dead-code warning after enabling all datalinks for basic
+  network port object using the property list as the R/W checking
+  for the port type. (#925)
+* Fixed the basic multi-state output priority-array datatype encoding. (#932)
+* Fixed windows build of bacpoll and bacdiscover by removing DLL export
+  in basic client headers (#930)
+* Fixed Device_Write_Property_Object_Name() to return WRITE_ACCESS_DENIED
+  in case where an object name is not writable using BACnet protocol. (#927)
+* Fixed WriteProperty writing to object properties when the array-index
+  is valid (#931)
+* Fixed Who-Has object instance by checking for valid instance. (#922)
+* Fixed out-of-service writability to be consistent with present-value
+  in objects using Write_Enabled flag (#921)
+* Fixed the NDPU encoding for confirmed COV notifications (#917)
+* Fixed the ReinitializeDevice and DeviceCommunicationControl
+  password length checking for non-UTF8 passwords. (#914)
+* Changed link-speed, network-number, network-number-quality,
+  and apdu-length properties of the network port object to be
+  optional when protocol-revision is 24 or greater. (#913)
+* Fixed error-code returned when an object does not support WriteProperty
+  but has properties that are known. (#912)
+* Fixed structured view object subtype get and set. (#909)
+* Fixed bacrp and bacrpm apps when reading the array index zero of
+  arrays by adding a BACnet application decoder that understands that
+  array index zero is supposed to be an unsigned integer tagged value. (#908)
+* Fixed index zero reading for basic objects BACnetARRAY property values by
+  removing BACnetARRAY index validation in all the basic and example objects
+  and moving the BACnetARRAY index validation into the common ReadProperty,
+  ReadPropertyMultiple, WriteProperty, and WritePropertyMultiple
+  handlers. (#908)
+* Fixed multi-state-input and multi-state-value basic objects usage of the
+  Write_Enabled flag by adding an API to get/set the flag. (#903)
+ * Fixed usage of 8-bit modulo operator off-by-one maximums. (#901)
+* Fixed legacy make build recipe for library. 'make library' now builds.
+* Fixed IPv6 to leave multicast when registering as foreign device. (#899)
+* Fixed IPv6 handler to ignore original-broadcast when registered as
+  a foreign-device (#898)
+* Fixed spelling errors detected by code-spell utility. (#895)
+* Fixed cppcheck preprocessorErrorDirective. Suppressed new cppcheck
+  warnings until fixed. (#895)
+* Fixed all confirmed service handlers, except GetEventInformation, by sending
+  a reject when confirmed services are received with zero length and
+  required parameters are missing. (#885)
+* Fixed the NDPU priority on confirmed messages to use requested NDPU
+  priority. (#885)
+* Fixed datalink environment for BIP6 foreign device registration for
+  the example apps. (#884)
+* Fixed basic Multistate Value and Input objects that were missing RELIABILITY
+  in the optional list of properties. (#880)
+* Fixed write present value in basic Analog Value object when the type
+  is not valid, don't overwrite error code. (#881)
+* Fixed DeviceCommunicationControl error code when no service request. (#877)
+* Fixed CMakeLists routing option. If BAC_ROUTING was turned off,
+  the gateway app wasn't deselected. (#874)
+* Fixed use of 'class' keyword as a variable in BACnet/SC by removing. (#872)
+* Fixed bacdcode.c to allow writing an empty CharacterString (#871)
+* Fixed defects found when enabling style and CERT-C addon for CPPCHECK
+  with some suppressions. (#869)
+* Fixed DeviceCommunicationControl service handler to return Service
+  Request Denied when the DISABLE parameter is given in protocol-revision 20
+  or higher builds. (#867)
+* Fixed dlmstp ringbuffer initialization corruption. (#865)
+* Fixed typo in msv.c Object_Name. (#864)
+* Fixed missing BitString_Value_Create and BitString_Value_Delete in
+  device.c Object_Table. (#863)
+* Fixed ability to compile with BACNET_PROTOCOL_REVISION<17. (#862)
+* Fixed days.c module epoch functions and added datetime module fed
+  by mstimer clock which includes daylight savings time and clock API
+  with TimeSynchronization integration.
+* Fixed missing Time-Of-Device-Restart property in the basic device
+  object. (#860)
+* Fixed compiler workarounds by removing non-standand C functions
+  strcasecmp and strncasecmp. (#858)
+* Fixed libc compiler differences by adding bacnet_strnlen and
+  bacnet_stricmp functions. (#857)
+* Fixed hardcoded NORMAL event state with the actual object event. (#853)
+* Fixed compiler warning in write-group module constant. (#856)
+* Fixed lighting command operations by refactoring from the lighting
+  output object and adding unit testing. (#855)
+* Fixed Analog Input and Value object Event_Detection_Enable. (#854)
+* Fixed ERROR_CODE_NO_SPACE_TO_WRITE_PROPERTY condition in basic
+  Notification Class object WriteProperty handler. (#852)
+* Fixed Systick Interrupt in ports that should never be activated using
+  NVIC_EnableIRQ because it's an system exception. (#850)
+* Fixed missing DLMSTP start, valid, and invalid frame complete callbacks
+  accidentally removed in common DLMSTP module. (#848)
+* Fixed compiler warnings by removing extraneous structure dereferences.
+* Fixed doxygen build for newer doxygen. (#845)
+
+### Changed
+
+* Changed the folder for bacmini application to server-mini, and fixed
+  for Makefile and CMake builds. (#941)
+* Changed date encoding when year is out of range to use wildcard.
+  Updated APDU encoding pattern for date and time. (#897)
+* Change the basic CharacterString Value object by adding CreateObject and
+  DeleteObject service support. (#888) (#886)
+* Changed some debug.c module functions to macros to be able to use them
+  in code without having to add #ifdef around them in the code. This
+  enables smaller non-printing embedded builds to use the same handlers
+  as the example OS based applications. Refactored errno use in service
+  using debug_perror. Changed debug_perror usage to debug_fprintf.
+  Renamed debug_aprintf to debug_printf_stdout for clarity.
+  Converted most debug_fprintf usage to debug_print to reduce text
+  bloat in AVR build. (#885)
+
+### Removed
+
+* Removed polarity property in binary value object as it is not standard. (#910)
 
 ## [1.4.0] - 2024-11-04
 

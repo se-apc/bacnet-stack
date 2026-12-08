@@ -593,7 +593,8 @@ int Network_Port_Issuer_Certificate_File_Encode(
     } else {
         file_instance =
             Network_Port_Issuer_Certificate_File(object_instance, index);
-        apdu_len = encode_application_unsigned(apdu, file_instance);
+        apdu_len =
+            encode_application_object_id(apdu, OBJECT_FILE, file_instance);
     }
 
     return apdu_len;
@@ -734,27 +735,31 @@ bool Network_Port_Routing_Table_Add(
     uint8_t status,
     uint8_t performance_index)
 {
-    bool st = false;
+    int index;
     uint8_t network_type;
     BACNET_ROUTER_ENTRY *entry;
-    BACNET_SC_PARAMS *params = Network_Port_SC_Params(object_instance);
+    BACNET_SC_PARAMS *params;
+
+    params = Network_Port_SC_Params(object_instance);
     if (!params) {
         return false;
     }
-
     network_type = Network_Port_Type(object_instance);
     entry = calloc(1, sizeof(BACNET_ROUTER_ENTRY));
     if (!entry) {
         return false;
     }
-
     entry->Network_Number = network_number;
     MAC_Address_Set(network_type, entry->Mac_Address, mac, mac_len);
     entry->Status = status;
     entry->Performance_Index = performance_index;
-    st = Keylist_Data_Add(params->Routing_Table, network_number, entry);
+    index = Keylist_Data_Add(params->Routing_Table, network_number, entry);
+    if (index < 0) {
+        free(entry);
+        return false;
+    }
 
-    return st;
+    return true;
 }
 
 bool Network_Port_Routing_Table_Delete(
@@ -1532,25 +1537,6 @@ bool Network_Port_SC_Direct_Connect_Accept_URIs_Set(
                 sizeof(params->SC_Direct_Connect_Accept_URIs), "%s", str);
         } else {
             params->SC_Direct_Connect_Accept_URIs[0] = 0;
-        }
-    }
-
-    return status;
-}
-
-bool Network_Port_SC_Direct_Connect_Accept_URIs_Dirty_Set(
-    uint32_t object_instance, const char *str)
-{
-    bool status = false;
-    BACNET_SC_PARAMS *params = Network_Port_SC_Params(object_instance);
-
-    if (params) {
-        if (str) {
-            snprintf(
-                params->SC_Direct_Connect_Accept_URIs_dirty,
-                sizeof(params->SC_Direct_Connect_Accept_URIs_dirty), "%s", str);
-        } else {
-            params->SC_Direct_Connect_Accept_URIs_dirty[0] = 0;
         }
     }
 

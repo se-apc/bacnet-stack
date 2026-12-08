@@ -6,6 +6,7 @@
  * @copyright SPDX-License-Identifier: MIT
  */
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <zephyr/ztest.h>
 #include <bacnet/bacdcode.h>
@@ -72,7 +73,15 @@ static const BACNET_APPLICATION_TAG tag_list[] = {
     /* BACnetShedLevel */
     BACNET_APPLICATION_TAG_SHED_LEVEL,
     /* BACnetAccessRule */
-    BACNET_APPLICATION_TAG_ACCESS_RULE
+    BACNET_APPLICATION_TAG_ACCESS_RULE,
+    /* BACnetChannelValue */
+    BACNET_APPLICATION_TAG_CHANNEL_VALUE,
+    /* BACnetLogRecord */
+    BACNET_APPLICATION_TAG_LOG_RECORD,
+    /* BACnetTimerChangeValue */
+    BACNET_APPLICATION_TAG_TIMER_VALUE,
+    /* no-value - context tagged null */
+    BACNET_APPLICATION_TAG_NO_VALUE
 };
 
 /**
@@ -1297,34 +1306,248 @@ static void test_bacapp_data(void)
 }
 
 /**
- * @brief Test
+ * @brief Helper function to test bacapp_snprintf_value()
+ * @param tag_number [in] The BACnet application tag to test
+ * @param argv [in] The string to parse into a BACNET_APPLICATION_DATA_VALUE
+ * @param expected [in] The expected string output from bacapp_snprintf_value()
  */
-#if defined(CONFIG_ZTEST_NEW_API)
-ZTEST(bacapp_tests, test_bacapp_sprintf_data)
-#else
-static void test_bacapp_sprintf_data(void)
-#endif
+void test_bacapp_snprintf(
+    BACNET_APPLICATION_TAG tag_number, char *argv, const char *expected)
 {
     BACNET_APPLICATION_DATA_VALUE value = { 0 };
     BACNET_OBJECT_PROPERTY_VALUE object_value = { 0 };
     bool status = false;
-    int str_len = 0;
+    int str_len = 0, len, test_len;
 
+    /* object property value is only needed to snprintf ENUMERATED type */
     object_value.object_type = OBJECT_DEVICE;
     object_value.object_instance = 0;
-    object_value.object_property = PROP_DAYLIGHT_SAVINGS_STATUS;
+    object_value.object_property = PROP_SEGMENTATION_SUPPORTED;
     object_value.array_index = BACNET_ARRAY_ALL;
     object_value.value = &value;
 
-    status = bacapp_parse_application_data(
-        BACNET_APPLICATION_TAG_NULL, NULL, &value);
+    status = bacapp_parse_application_data(tag_number, argv, &value);
     zassert_true(status, NULL);
     str_len = bacapp_snprintf_value(NULL, 0, &object_value);
-    if (str_len > 0) {
+    if (str_len >= 0) {
         char str[str_len + 1];
-        bacapp_snprintf_value(str, str_len + 1, &object_value);
-        zassert_mem_equal(str, "Null", str_len, NULL);
+        str[0] = '\0';
+        /* normal case */
+        len = bacapp_snprintf_value(str, str_len + 1, &object_value);
+        zassert_mem_equal(
+            str, expected, str_len, "str='%s' expected='%s'", str, expected);
+        zassert_equal(len, str_len, NULL);
+        /* test when buffer is too small the behavior matches snprintf(). */
+        test_len = len;
+        while (test_len >= 0) {
+            len = bacapp_snprintf_value(str, test_len, &object_value);
+            zassert_equal(len, str_len, "len=%d str_len=%d", len, str_len);
+            zassert_equal(
+                str[test_len], '\0', "tag=%u '%s':str[%d]=%02X not NULL",
+                tag_number, argv, test_len, str[test_len]);
+            test_len--;
+        }
     }
+}
+
+/**
+ * @brief Test
+ */
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacapp_tests, test_bacapp_sprintf_epics)
+#else
+static void test_bacapp_sprintf_epics(void)
+#endif
+{
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_NULL, NULL, "Null");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_BOOLEAN, "true", "TRUE");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_BOOLEAN, "false", "FALSE");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_UNSIGNED_INT, "0", "0");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_UNSIGNED_INT, "42", "42");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_UNSIGNED_INT, "4294967295", "4294967295");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_SIGNED_INT, "0", "0");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_SIGNED_INT, "-42", "-42");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_SIGNED_INT, "2147483647", "2147483647");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_SIGNED_INT, "-2147483648", "-2147483648");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_REAL, "0.0", "0.000000");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_REAL, "3.14159", "3.141590");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_REAL, "-3.14159", "-3.141590");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_DOUBLE, "0.0", "0.000000");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_DOUBLE, "3.14159", "3.141590");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_DOUBLE, "-3.14159", "-3.141590");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_OCTET_STRING, "1234567890ABCDEF",
+        "1234567890ABCDEF");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_OCTET_STRING, "12-34-56-78-90-AB-CD-EF",
+        "1234567890ABCDEF");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_OCTET_STRING, "12 34 56 78 90 AB CD EF",
+        "1234567890ABCDEF");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_OCTET_STRING, "", "");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_CHARACTER_STRING, "Karg!", "\"Karg!\"");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_CHARACTER_STRING, "", "\"\"");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_BIT_STRING, "1011010010011111",
+        "{true,false,true,true,false,true,false,false,true,false,false,true,"
+        "true,true,true,true}");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_BIT_STRING, "111100001111",
+        "{true,true,true,true,false,false,false,false,true,true,true,true}");
+    /* note to tester: enumerated test relies on BACNET_OBJECT_PROPERTY_VALUE
+       initialized in test_bacapp_snprintf() as PROP_SEGMENTATION_SUPPORTED */
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_ENUMERATED, "0", "segmented-both");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_ENUMERATED, "1", "segmented-transmit");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_ENUMERATED, "2", "segmented-receive");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_ENUMERATED, "3", "no-segmentation");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_ENUMERATED, "42", "Reserved for Use by ASHRAE");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_DATE, "2005/5/22:1", "Monday, May 22, 2005");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_DATE, "2007/2/14",
+        "Wednesday, February 14, 2007");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_DATE, "2155/255/255:255",
+        "any day of week, Any Month (unspecified), (unspecified)");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_TIME, "23:59:59.12", "23:59:59.12");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_TIME, "23:59:59", "23:59:59.00");
+    test_bacapp_snprintf(BACNET_APPLICATION_TAG_TIME, "23:59", "23:59:00.00");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_TIME, "255:255:255.255", "**:**:**.**");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_OBJECT_ID, "0:100", "(analog-input, 100)");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_OBJECT_ID, "8:4194303", "(device, 4194303)");
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_OBJECT_ID, "0:0", "(analog-input, 0)");
+}
+
+/**
+ * @brief Test parse_weeklyschedule() via bacapp_parse_application_data()
+ */
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacapp_tests, test_parse_weeklyschedule)
+#else
+static void test_parse_weeklyschedule(void)
+#endif
+{
+#if defined(BACAPP_WEEKLY_SCHEDULE)
+    BACNET_APPLICATION_DATA_VALUE value = { 0 };
+    bool status = false;
+
+    /* round-trip: all 7 days empty, inner type reported as Null */
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE,
+        "(Null; Mon: []; Tue: []; Wed: []; Thu: []; Fri: []; Sat: []; Sun: [])",
+        "(Null; Mon: []; Tue: []; Wed: []; Thu: []; Fri: []; Sat: []; Sun: "
+        "[])");
+
+    /* round-trip: Boolean type, Monday has two entries, rest empty */
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE,
+        "(Boolean; Mon: [07:30:00.00 TRUE, 17:00:00.00 FALSE];"
+        " Tue: []; Wed: []; Thu: []; Fri: []; Sat: []; Sun: [])",
+        "(Boolean; Mon: [07:30:00.00 TRUE, 17:00:00.00 FALSE];"
+        " Tue: []; Wed: []; Thu: []; Fri: []; Sat: []; Sun: [])");
+
+    /* round-trip: numeric inner tag (1 = Boolean) */
+    test_bacapp_snprintf(
+        BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE,
+        "(1; Mon: []; Tue: []; Wed: []; Thu: []; Fri: []; Sat: []; Sun: [])",
+        "(Null; Mon: []; Tue: []; Wed: []; Thu: []; Fri: []; Sat: []; Sun: "
+        "[])");
+
+    /* single-day format: singleDay flag must be set */
+    memset(&value, 0, sizeof(value));
+    status = bacapp_parse_application_data(
+        BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE,
+        "(Boolean; Mon: [07:30:00.00 TRUE])", &value);
+    zassert_true(status, NULL);
+    zassert_equal(value.tag, BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE, NULL);
+    zassert_true(value.type.Weekly_Schedule.singleDay, NULL);
+    zassert_equal(
+        value.type.Weekly_Schedule.weeklySchedule[0].TV_Count, 1, NULL);
+
+    /* full 7-day parse: Monday has one entry, verify fields */
+    memset(&value, 0, sizeof(value));
+    status = bacapp_parse_application_data(
+        BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE,
+        "(Boolean; Mon: [07:30:00.00 TRUE]; Tue: []; Wed: [];"
+        " Thu: []; Fri: []; Sat: []; Sun: [])",
+        &value);
+    zassert_true(status, NULL);
+    zassert_false(value.type.Weekly_Schedule.singleDay, NULL);
+    zassert_equal(
+        value.type.Weekly_Schedule.weeklySchedule[0].TV_Count, 1, NULL);
+    zassert_equal(
+        value.type.Weekly_Schedule.weeklySchedule[0].Time_Values[0].Time.hour,
+        7, NULL);
+    zassert_equal(
+        value.type.Weekly_Schedule.weeklySchedule[0].Time_Values[0].Time.min,
+        30, NULL);
+    zassert_equal(
+        value.type.Weekly_Schedule.weeklySchedule[0].Time_Values[0].Time.sec, 0,
+        NULL);
+    /* remaining days must be empty */
+    zassert_equal(
+        value.type.Weekly_Schedule.weeklySchedule[1].TV_Count, 0, NULL);
+
+    /* invalid: missing space between time and value → must return false */
+    memset(&value, 0, sizeof(value));
+    status = bacapp_parse_application_data(
+        BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE,
+        "(Boolean; Mon: [07:30:00.00TRUE]; Tue: []; Wed: [];"
+        " Thu: []; Fri: []; Sat: []; Sun: [])",
+        &value);
+    zassert_false(status, NULL);
+
+    /* invalid: unknown tag name */
+    memset(&value, 0, sizeof(value));
+    status = bacapp_parse_application_data(
+        BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE, "(NoSuchTag; Mon: [])", &value);
+    zassert_false(status, NULL);
+
+    /* invalid: one day with more time-value pairs than
+       BACNET_DAILY_SCHEDULE_TIME_VALUES_SIZE (40) fits in Time_Values[].
+       Without a bounds check, the parser keeps writing past the end of
+       weeklySchedule[0].Time_Values[] and corrupts the following days in
+       the same array instead of rejecting the input. */
+    {
+        char too_many[2048] = "(Boolean; Mon: [";
+        char pair[24];
+        int i;
+
+        for (i = 0; i < 41; i++) {
+            snprintf(
+                pair, sizeof(pair), "%s%02d:%02d:%02d.00 TRUE",
+                (i == 0) ? "" : ", ", (i / 3600) % 24, (i / 60) % 60, i % 60);
+            strcat(too_many, pair);
+        }
+        strcat(
+            too_many,
+            "]; Tue: []; Wed: []; Thu: []; Fri: []; Sat: []; Sun: [])");
+
+        memset(&value, 0, sizeof(value));
+        status = bacapp_parse_application_data(
+            BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE, too_many, &value);
+        zassert_false(status, NULL);
+        /* Tuesday's schedule must stay untouched by Monday's overflow */
+        zassert_equal(
+            value.type.Weekly_Schedule.weeklySchedule[1].TV_Count, 0, NULL);
+    }
+#endif
 }
 
 /**
@@ -1347,7 +1570,8 @@ void test_main(void)
         ztest_unit_test(testBACnetApplicationDataLength),
         ztest_unit_test(testBACnetApplicationData_Safe),
         ztest_unit_test(test_bacapp_data),
-        ztest_unit_test(test_bacapp_sprintf_data));
+        ztest_unit_test(test_bacapp_sprintf_epics),
+        ztest_unit_test(test_parse_weeklyschedule));
 
     ztest_run_test_suite(bacapp_tests);
 }

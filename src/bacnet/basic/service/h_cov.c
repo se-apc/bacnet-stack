@@ -195,7 +195,7 @@ static int cov_encode_subscription(
 {
     int len = 0;
     int apdu_len = 0;
-    BACNET_OCTET_STRING octet_string;
+    BACNET_OCTET_STRING octet_string = { 0 };
     BACNET_ADDRESS *dest = NULL;
 
     (void)max_apdu;
@@ -316,12 +316,38 @@ int handler_cov_encode_subscriptions(uint8_t *apdu, int max_apdu)
     return 0;
 }
 
+/** Clear any subscription invoke ID that the TSM has released.
+ *  Called by the TSM each time an invoke ID is freed, so that a
+ *  subscription never holds an invoke ID that the TSM may reuse
+ *  for another transaction.
+ * @param invoke_id - the invoke ID released by the TSM
+ */
+static void cov_tsm_free_invoke_id_handler(uint8_t invoke_id)
+{
+    unsigned index = 0;
+
+    if (invoke_id == 0) {
+        return;
+    }
+    for (index = 0; index < MAX_COV_SUBCRIPTIONS; index++) {
+        if (COV_Subscriptions[index].invokeID == invoke_id) {
+            COV_Subscriptions[index].invokeID = 0;
+        }
+    }
+}
+
+static struct tsm_free_invoke_id_notification COV_TSM_Free_Notification = {
+    NULL, cov_tsm_free_invoke_id_handler
+};
+
 /** Handler to initialize the COV list, clearing and disabling each entry.
  * @ingroup DSCOV
  */
 void handler_cov_init(void)
 {
     unsigned index = 0;
+
+    tsm_free_invoke_id_notification_add(&COV_TSM_Free_Notification);
 
     for (index = 0; index < MAX_COV_SUBCRIPTIONS; index++) {
         /* initialize with invalid COV address */
@@ -451,12 +477,12 @@ static bool cov_send_request(
 {
     int len = 0;
     int pdu_len = 0;
-    BACNET_NPDU_DATA npdu_data;
-    BACNET_ADDRESS my_address;
+    BACNET_NPDU_DATA npdu_data = { 0 };
+    BACNET_ADDRESS my_address = { 0 };
     int bytes_sent = 0;
     uint8_t invoke_id = 0;
     bool status = false; /* return value */
-    BACNET_COV_DATA cov_data;
+    BACNET_COV_DATA cov_data = { 0 };
     BACNET_ADDRESS *dest = NULL;
 
     if (!dcc_communication_enabled()) {
@@ -619,7 +645,7 @@ bool handler_cov_fsm(const bool reset)
     uint32_t object_instance = 0;
     bool status = false;
     bool send = false;
-    BACNET_PROPERTY_VALUE value_list[MAX_COV_PROPERTIES];
+    BACNET_PROPERTY_VALUE value_list[MAX_COV_PROPERTIES] = { 0 };
     /* states for transmitting */
     static enum {
         COV_STATE_IDLE = 0,
@@ -843,15 +869,15 @@ void handler_cov_subscribe(
     BACNET_ADDRESS *src,
     BACNET_CONFIRMED_SERVICE_DATA *service_data)
 {
-    BACNET_SUBSCRIBE_COV_DATA cov_data;
+    BACNET_SUBSCRIBE_COV_DATA cov_data = { 0 };
     int len = 0;
     int pdu_len = 0;
     int npdu_len = 0;
     int apdu_len = 0;
-    BACNET_NPDU_DATA npdu_data;
+    BACNET_NPDU_DATA npdu_data = { 0 };
     bool success = false;
     int bytes_sent = 0;
-    BACNET_ADDRESS my_address;
+    BACNET_ADDRESS my_address = { 0 };
     bool error = false;
 
     /* initialize a common abort code */

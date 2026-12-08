@@ -1,6 +1,6 @@
 /**
  * @file
- * @brief BACNet secure connect node switch function API.
+ * @brief BACnet secure connect node switch function API.
  * @author Kirill Neznamov <kirill.neznamov@dsr-corporation.com>
  * @date October 2022
  * @copyright SPDX-License-Identifier: GPL-2\.0-or-later WITH GCC-exception-2.0
@@ -16,9 +16,8 @@
 #include "bacnet/npdu.h"
 #include "bacnet/bacenum.h"
 
-#define DEBUG_BSC_NODE_SWITCH 0
-
-#if DEBUG_BSC_NODE_SWITCH == 1
+#undef DEBUG_PRINTF
+#if DEBUG_BSC_NODE_SWITCH
 #define DEBUG_PRINTF debug_printf
 #else
 #undef DEBUG_ENABLED
@@ -267,10 +266,10 @@ copy_urls(BSC_NODE_SWITCH_CTX *ctx, int index, BSC_ADDRESS_RESOLUTION *r)
     int i;
     for (i = 0; i < r->urls_num; i++) {
         ctx->initiator.urls[index].utf8_urls[i][0] = 0;
-        strncpy(
+        snprintf(
             (char *)&ctx->initiator.urls[index].utf8_urls[i][0],
-            (char *)&r->utf8_urls[i][0],
-            sizeof(ctx->initiator.urls[index].utf8_urls[i]) - 1);
+            sizeof(ctx->initiator.urls[index].utf8_urls[i]), "%s",
+            (char *)r->utf8_urls[i]);
     }
     ctx->initiator.urls[index].urls_cnt = r->urls_num;
 }
@@ -288,9 +287,9 @@ copy_urls2(BSC_NODE_SWITCH_CTX *ctx, int index, char **urls, size_t urls_cnt)
     size_t i;
     for (i = 0; i < urls_cnt; i++) {
         ctx->initiator.urls[index].utf8_urls[i][0] = 0;
-        strncpy(
-            (char *)&ctx->initiator.urls[index].utf8_urls[i][0], urls[i],
-            sizeof(ctx->initiator.urls[index].utf8_urls[i]) - 1);
+        snprintf(
+            (char *)&ctx->initiator.urls[index].utf8_urls[i][0],
+            sizeof(ctx->initiator.urls[index].utf8_urls[i]), "%s", urls[i]);
     }
     ctx->initiator.urls[index].urls_cnt = urls_cnt;
 }

@@ -108,6 +108,49 @@ static void test_BACNET_ADDRESS(void)
 }
 
 #if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacnet_address_tests, test_BACNET_ADDRESS_net_same)
+#else
+static void test_BACNET_ADDRESS_net_same(void)
+#endif
+{
+    BACNET_ADDRESS src = { 0 }, dest = { 0 };
+    BACNET_MAC_ADDRESS mac = { 0 }, adr = { 0 };
+    bool status = false;
+
+    status = bacnet_address_net_same(NULL, &src);
+    zassert_false(status, NULL);
+    status = bacnet_address_net_same(&dest, NULL);
+    zassert_false(status, NULL);
+    /* local: compared by MAC */
+    mac.len = 1;
+    mac.adr[0] = 3;
+    bacnet_address_init(&dest, &mac, 0, NULL);
+    bacnet_address_init(&src, &mac, 0, NULL);
+    status = bacnet_address_net_same(&dest, &src);
+    zassert_true(status, NULL);
+    src.mac[0] = 4;
+    status = bacnet_address_net_same(&dest, &src);
+    zassert_false(status, NULL);
+    /* remote: router MAC is ignored, ADR is compared */
+    adr.len = 1;
+    adr.adr[0] = 7;
+    bacnet_address_init(&dest, &mac, 1234, &adr);
+    mac.adr[0] = 9;
+    bacnet_address_init(&src, &mac, 1234, &adr);
+    status = bacnet_address_net_same(&dest, &src);
+    zassert_true(status, NULL);
+    status = bacnet_address_same(&dest, &src);
+    zassert_false(status, NULL);
+    src.adr[0] = 8;
+    status = bacnet_address_net_same(&dest, &src);
+    zassert_false(status, NULL);
+    /* different network */
+    bacnet_address_init(&src, &mac, 1235, &adr);
+    status = bacnet_address_net_same(&dest, &src);
+    zassert_false(status, NULL);
+}
+
+#if defined(CONFIG_ZTEST_NEW_API)
 ZTEST(bacnet_address_tests, test_BACNET_MAC_ADDRESS)
 #else
 static void test_BACNET_MAC_ADDRESS(void)
@@ -266,6 +309,29 @@ static void test_BACnetAddress_Codec(void)
         zassert_equal(test_value.mac[i], 0, NULL);
     }
 
+    len = encode_context_bacnet_address(apdu, tag_number, &value);
+    test_len = bacnet_address_context_decode(
+        apdu, len, tag_number, &test_value);
+    zassert_equal(len, test_len, NULL);
+    zassert_equal(test_value.len, value.len, NULL);
+    zassert_mem_equal(test_value.adr, value.adr, value.len, NULL);
+    zassert_equal(test_value.mac_len, 0, NULL);
+
+    /* A remote broadcast must clear the previously decoded station. */
+    value.net = UINT16_MAX;
+    value.len = 0;
+    value.mac_len = 0;
+    len = encode_bacnet_address(apdu, &value);
+    test_len = bacnet_address_decode(apdu, len, &test_value);
+    zassert_equal(len, test_len, NULL);
+    zassert_equal(test_value.net, UINT16_MAX, NULL);
+    zassert_equal(test_value.len, 0, NULL);
+    zassert_equal(test_value.mac_len, 0, NULL);
+    for (unsigned i = 0; i < MAX_MAC_LEN; i++) {
+        zassert_equal(test_value.adr[i], 0, NULL);
+        zassert_equal(test_value.mac[i], 0, NULL);
+    }
+
     value.net = 0;
     value.len = 0;
     value.mac_len = 2;
@@ -284,6 +350,60 @@ static void test_BACnetAddress_Codec(void)
     }
 }
 
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacnet_address_tests, test_bacnet_vmac_entry_codec)
+#else
+static void test_bacnet_vmac_entry_codec(void)
+#endif
+{
+    uint8_t apdu[MAX_APDU];
+    BACNET_VMAC_ENTRY value = { 0 }, test_value = { 0 };
+    int test_len = 0, apdu_len = 0, null_len = 0;
+    unsigned i;
+
+    value.virtual_mac_address.adr[0] = 1;
+    value.virtual_mac_address.adr[1] = 2;
+    value.virtual_mac_address.adr[2] = 3;
+    value.virtual_mac_address.len = 3;
+    value.native_mac_address[0] = 4;
+    value.native_mac_address[1] = 5;
+    value.native_mac_address[2] = 6;
+    value.native_mac_address[3] = 7;
+    value.native_mac_address_len = 4;
+    null_len = bacnet_vmac_entry_encode(NULL, sizeof(apdu), &value);
+    apdu_len = bacnet_vmac_entry_encode(apdu, sizeof(apdu), &value);
+    zassert_true(apdu_len > 0, NULL);
+    zassert_true(null_len > 0, NULL);
+    zassert_equal(apdu_len, null_len, NULL);
+    test_len = bacnet_vmac_entry_decode(apdu, sizeof(apdu), &test_value);
+    zassert_equal(
+        apdu_len, test_len, "apdu_len=%d test_len=%d", apdu_len, test_len);
+    zassert_equal(
+        value.virtual_mac_address.len, test_value.virtual_mac_address.len,
+        NULL);
+    for (i = 0; i < value.virtual_mac_address.len; i++) {
+        zassert_equal(
+            value.virtual_mac_address.adr[i],
+            test_value.virtual_mac_address.adr[i], NULL);
+    }
+    zassert_equal(
+        value.native_mac_address_len, test_value.native_mac_address_len, NULL);
+    for (i = 0; i < value.native_mac_address_len; i++) {
+        zassert_equal(
+            value.native_mac_address[i], test_value.native_mac_address[i],
+            NULL);
+    }
+    /* negative tests - NULL value */
+    test_len = bacnet_vmac_entry_decode(apdu, sizeof(apdu), NULL);
+    zassert_equal(apdu_len, test_len, NULL);
+    /* negative tests - apdu too short */
+    while (apdu_len) {
+        apdu_len--;
+        test_len = bacnet_vmac_entry_decode(apdu, apdu_len, &test_value);
+        zassert_equal(test_len, BACNET_STATUS_ERROR, NULL);
+    }
+}
+
 /**
  * @}
  */
@@ -294,8 +414,10 @@ void test_main(void)
 {
     ztest_test_suite(
         bacnet_address_tests, ztest_unit_test(test_BACNET_ADDRESS),
+        ztest_unit_test(test_BACNET_ADDRESS_net_same),
         ztest_unit_test(test_BACNET_MAC_ADDRESS),
-        ztest_unit_test(test_BACnetAddress_Codec));
+        ztest_unit_test(test_BACnetAddress_Codec),
+        ztest_unit_test(test_bacnet_vmac_entry_codec));
 
     ztest_run_test_suite(bacnet_address_tests);
 }

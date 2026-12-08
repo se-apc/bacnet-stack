@@ -23,7 +23,7 @@ extern "C" {
 #define NC_RESCAN_RECIPIENTS_SECS 60
 
 /* max "length" of recipient_list */
-#if !defined(NC_MAX_RECIPIENTS)
+#ifndef NC_MAX_RECIPIENTS
 #define NC_MAX_RECIPIENTS 10
 #endif
 

@@ -16,6 +16,7 @@
 #include "bacnet/bacaddr.h"
 #include "bacnet/bacdcode.h"
 #include "bacnet/basic/tsm/tsm.h"
+#include "bacnet/basic/sys/debug.h"
 #include "bacnet/datalink/datalink.h"
 #include "bacnet/basic/services.h"
 #include "bacnet/basic/binding/address.h"
@@ -40,10 +41,60 @@ static BACNET_TSM_DATA TSM_List[MAX_TSM_TRANSACTIONS];
 static uint8_t Current_Invoke_ID = 1;
 
 static tsm_timeout_function Timeout_Function;
+/* invoke ID release notification callbacks */
+static struct tsm_free_invoke_id_notification Free_Invoke_ID_Notification_Head;
 
 void tsm_set_timeout_handler(tsm_timeout_function pFunction)
 {
     Timeout_Function = pFunction;
+}
+
+/**
+ * @brief Add an invoke ID release notification callback.
+ *  The callback is called each time tsm_free_invoke_id() releases
+ *  an invoke ID, so that modules which store an invoke ID can
+ *  forget it before the TSM reuses it for another transaction.
+ * @param notification - pointer to the notification structure,
+ *  owned by the caller and kept valid while registered
+ */
+void tsm_free_invoke_id_notification_add(
+    struct tsm_free_invoke_id_notification *notification)
+{
+    struct tsm_free_invoke_id_notification *head;
+
+    if (!notification) {
+        return;
+    }
+    head = &Free_Invoke_ID_Notification_Head;
+    do {
+        if (head->next == notification) {
+            /* already here! */
+            break;
+        } else if (!head->next) {
+            /* first available node */
+            notification->next = NULL;
+            head->next = notification;
+            break;
+        }
+        head = head->next;
+    } while (head);
+}
+
+/**
+ * @brief Call all registered invoke ID release notification callbacks
+ * @param invokeID - the invoke ID that was released
+ */
+static void tsm_free_invoke_id_notify(uint8_t invokeID)
+{
+    struct tsm_free_invoke_id_notification *head;
+
+    head = &Free_Invoke_ID_Notification_Head;
+    do {
+        if (head->callback) {
+            head->callback(invokeID);
+        }
+        head = head->next;
+    } while (head);
 }
 
 /** Find the given Invoke-Id in the list and
@@ -69,6 +120,30 @@ static uint8_t tsm_find_invokeID_index(uint8_t invokeID)
     }
 
     return index;
+}
+
+/** Return true when src is the destination of a pending confirmation.
+ *
+ * @param invokeID  Invoke Id
+ * @param src  Source address of the received PDU
+ *
+ * @return true when invokeID is awaiting confirmation from src
+ */
+bool tsm_invoke_id_source_match(uint8_t invokeID, const BACNET_ADDRESS *src)
+{
+    uint8_t index;
+
+    if (!invokeID || !src) {
+        return false;
+    }
+    index = tsm_find_invokeID_index(invokeID);
+    if (index < MAX_TSM_TRANSACTIONS) {
+        if (TSM_List[index].state == TSM_STATE_AWAIT_CONFIRMATION) {
+            return bacnet_address_net_same(&TSM_List[index].dest, src);
+        }
+    }
+
+    return false;
 }
 
 /** Find the first free index in the TSM table.
@@ -298,6 +373,7 @@ bool tsm_get_transaction_pdu(
 void tsm_timer_milliseconds(uint16_t milliseconds)
 {
     unsigned i = 0; /* counter */
+    int bytes_sent = 0;
 
     BACNET_TSM_DATA *plist = &TSM_List[0];
 
@@ -313,9 +389,16 @@ void tsm_timer_milliseconds(uint16_t milliseconds)
                 if (plist->RetryCount < apdu_retries()) {
                     plist->RequestTimer = apdu_timeout();
                     plist->RetryCount++;
-                    datalink_send_pdu(
+                    bytes_sent = datalink_send_pdu(
                         &plist->dest, &plist->npdu_data, &plist->apdu[0],
                         plist->apdu_len);
+                    DEBUG_PRINTF(
+                        "invoke-id[%u] Retry %u of %u after %ums\n",
+                        plist->InvokeID, plist->RetryCount, apdu_retries(),
+                        plist->RequestTimer);
+                    if (bytes_sent <= 0) {
+                        debug_perror("invoke-id[%u] Failed to Send Retry");
+                    }
                 } else {
                     /* note: the invoke id has not been cleared yet
                        and this indicates a failed message:
@@ -346,6 +429,9 @@ void tsm_free_invoke_id(uint8_t invokeID)
         plist = &TSM_List[index];
         plist->state = TSM_STATE_IDLE;
         plist->InvokeID = 0;
+        if (invokeID) {
+            tsm_free_invoke_id_notify(invokeID);
+        }
     }
 }
 

@@ -222,7 +222,7 @@ static void testBACDCodeTags(void)
             value = BIT(i);
         }
         /* next tag number */
-        tag_number = BIT(i);
+        tag_number = BIT(j);
     }
 
     return;
@@ -285,7 +285,7 @@ static void testBACnetTagEncoder(void)
             zassert_equal(tag.context, test_tag.context, NULL);
             zassert_equal(tag.closing, test_tag.closing, NULL);
             zassert_equal(tag.opening, test_tag.opening, NULL);
-            tag.number = BIT(i);
+            tag.number = BIT(j);
         }
         tag.number = 0;
         tag.opening = false;
@@ -626,8 +626,9 @@ static void testBACnetDateRangeDecodes(void)
 
 static void verifyBACDCodeUnsignedValue(BACNET_UNSIGNED_INTEGER value)
 {
-    uint8_t array[5] = { 0 };
-    uint8_t encoded_array[5] = { 0 };
+    /* tag (up to 2 octets) + up to 8 octets of unsigned value data */
+    uint8_t array[16] = { 0 };
+    uint8_t encoded_array[16] = { 0 };
     BACNET_UNSIGNED_INTEGER decoded_value = 0;
     int len = 0, null_len = 0;
     uint8_t apdu[MAX_APDU] = { 0 };
@@ -649,7 +650,10 @@ static void verifyBACDCodeUnsignedValue(BACNET_UNSIGNED_INTEGER value)
     zassert_equal(len, null_len, NULL);
     /* apdu_len varies... */
     len = decode_tag_number_and_value(&apdu[0], &tag_number, NULL);
-    zassert_equal(len, 1, NULL);
+    /* tag+length header is 1 octet when the value fits in 4 octets or
+       less, and 2 octets (extended length) when the value needs 5-8
+       octets to encode */
+    zassert_equal(len, (bacnet_unsigned_length(value) <= 4) ? 1 : 2, NULL);
     zassert_equal(tag_number, BACNET_APPLICATION_TAG_UNSIGNED_INT, NULL);
     zassert_false(IS_CONTEXT_SPECIFIC(apdu[0]), NULL);
 }
@@ -704,16 +708,12 @@ ZTEST(bacdcode_tests, testBACDCodeUnsigned)
 static void testBACDCodeUnsigned(void)
 #endif
 {
-#ifdef UINT64_MAX
-    const unsigned max_bits = 64;
-#else
-    const unsigned max_bits = 32;
-#endif
-    uint32_t value;
+    BACNET_UNSIGNED_INTEGER value;
+    const unsigned max_bits = sizeof(value) * 8;
     int i;
 
     for (i = 0; i < max_bits; i++) {
-        value = BIT(i);
+        value = ((BACNET_UNSIGNED_INTEGER)1 << i);
         verifyBACDCodeUnsignedValue(value - 1);
         verifyBACDCodeUnsignedValue(value);
         verifyBACDCodeUnsignedValue(value + 1);
@@ -736,14 +736,10 @@ static void testBACnetUnsigned(void)
     BACNET_UNSIGNED_INTEGER value = 0, test_value = 0;
     int len_value = 0, apdu_len = 0, test_len = 0, null_len = 0;
     unsigned i;
-#ifdef UINT64_MAX
-    const unsigned max_bits = 64;
-#else
-    const unsigned max_bits = 32;
-#endif
+    const unsigned max_bits = sizeof(value) * 8;
 
     for (i = 0; i < max_bits; i++) {
-        value = BIT(i);
+        value = ((BACNET_UNSIGNED_INTEGER)1 << i);
         apdu_len = encode_bacnet_unsigned(&apdu[0], value);
         null_len = encode_bacnet_unsigned(NULL, value);
         zassert_equal(apdu_len, null_len, NULL);
@@ -843,19 +839,19 @@ static void testBACDCodeSigned(void)
     int i = 0;
 
     for (i = 0; i < 32; i++) {
-        testBACDCodeSignedValue(value - 1);
+        testBACDCodeSignedValue((int)((unsigned int)value - 1));
         testBACDCodeSignedValue(value);
-        testBACDCodeSignedValue(value + 1);
-        value = value << 1;
+        testBACDCodeSignedValue((int)((unsigned int)value + 1));
+        value = (int)((unsigned int)value << 1);
     }
 
     testBACDCodeSignedValue(-1);
     value = -2;
     for (i = 0; i < 32; i++) {
-        testBACDCodeSignedValue(value - 1);
+        testBACDCodeSignedValue((int)((unsigned int)value - 1));
         testBACDCodeSignedValue(value);
-        testBACDCodeSignedValue(value + 1);
-        value = value << 1;
+        testBACDCodeSignedValue((int)((unsigned int)value + 1));
+        value = (int)((unsigned int)value << 1);
     }
 
     return;
@@ -979,6 +975,33 @@ static void testBACDCodeOctetString(void)
         len = bacnet_octet_string_application_encode(apdu, apdu_len, &value);
         zassert_equal(len, 0, NULL);
     }
+    /* direct coverage of bacnet_octet_string_decode() */
+    {
+        uint8_t buf[MAX_OCTET_STRING_BYTES + 8] = { 0 };
+        BACNET_OCTET_STRING decoded_value = { 0 };
+
+        for (i = 0; i < 8; i++) {
+            buf[i] = (uint8_t)i;
+        }
+        /* value NULL - length only mode, no dereference of value */
+        len = bacnet_octet_string_decode(buf, sizeof(buf), 8, NULL);
+        zassert_equal(len, 8, NULL);
+        /* value non-NULL, zero length */
+        len = bacnet_octet_string_decode(buf, sizeof(buf), 0, &decoded_value);
+        zassert_equal(len, 0, NULL);
+        /* value non-NULL, within capacity */
+        len = bacnet_octet_string_decode(buf, sizeof(buf), 8, &decoded_value);
+        zassert_equal(len, 8, NULL);
+        zassert_equal(octetstring_length(&decoded_value), 8, NULL);
+        /* len_value exceeds apdu_size - error */
+        len = bacnet_octet_string_decode(buf, 4, 8, &decoded_value);
+        zassert_equal(len, BACNET_STATUS_ERROR, NULL);
+        /* len_value exceeds octet string capacity - octetstring_init()
+         * fails and the error is now propagated */
+        len = bacnet_octet_string_decode(
+            buf, sizeof(buf), MAX_OCTET_STRING_BYTES + 1, &decoded_value);
+        zassert_equal(len, BACNET_STATUS_ERROR, NULL);
+    }
 
     return;
 }
@@ -991,8 +1014,8 @@ static void testBACDCodeCharacterString(void)
 {
     uint8_t apdu[MAX_APDU] = { 0 };
     uint8_t encoded_apdu[MAX_APDU] = { 0 };
-    BACNET_CHARACTER_STRING value;
-    BACNET_CHARACTER_STRING test_value;
+    BACNET_CHARACTER_STRING value = { 0 };
+    BACNET_CHARACTER_STRING test_value = { 0 };
     char test_name[MAX_APDU] = { "" };
     int i; /* for loop counter */
     int apdu_len = 0, len = 0, null_len = 0, tag_len, test_len;
@@ -1066,6 +1089,40 @@ static void testBACDCodeCharacterString(void)
     while (--apdu_len) {
         len =
             bacnet_character_string_application_encode(apdu, apdu_len, &value);
+        zassert_equal(len, 0, NULL);
+    }
+    /* direct coverage of bacnet_character_string_decode() */
+    {
+        uint8_t buf[MAX_CHARACTER_STRING_BYTES + 8] = { 0 };
+        BACNET_CHARACTER_STRING decoded_value = { 0 };
+
+        buf[0] = CHARACTER_ANSI_X34;
+        for (i = 1; i < 8; i++) {
+            buf[i] = 'A' + i;
+        }
+        /* char_string NULL - length only mode, no dereference of
+         * char_string */
+        len = bacnet_character_string_decode(buf, sizeof(buf), 8, NULL);
+        zassert_equal(len, 8, NULL);
+        /* char_string non-NULL, encoding byte only */
+        len =
+            bacnet_character_string_decode(buf, sizeof(buf), 1, &decoded_value);
+        zassert_equal(len, 1, NULL);
+        /* char_string non-NULL, within capacity */
+        len =
+            bacnet_character_string_decode(buf, sizeof(buf), 8, &decoded_value);
+        zassert_equal(len, 8, NULL);
+        /* len_value exceeds apdu_size - error */
+        len = bacnet_character_string_decode(buf, 4, 8, &decoded_value);
+        zassert_equal(len, 0, NULL);
+        /* len_value of zero - nothing to decode */
+        len =
+            bacnet_character_string_decode(buf, sizeof(buf), 0, &decoded_value);
+        zassert_equal(len, 0, NULL);
+        /* len_value exceeds character string capacity -
+         * characterstring_init() fails and the error is now propagated */
+        len = bacnet_character_string_decode(
+            buf, sizeof(buf), MAX_CHARACTER_STRING_BYTES + 1, &decoded_value);
         zassert_equal(len, 0, NULL);
     }
 
@@ -1315,10 +1372,11 @@ static void testUnsignedContextDecodes(void)
 {
     uint8_t context_tag = 0;
     BACNET_UNSIGNED_INTEGER value = 0;
+    const unsigned max_bits = sizeof(value) * 8;
     unsigned i, j;
 
-    for (i = 0; i < 64; i++) {
-        value = BIT(i);
+    for (i = 0; i < max_bits; i++) {
+        value = ((BACNET_UNSIGNED_INTEGER)1 << i);
         for (j = 0; j < 8; j++) {
             context_tag = BIT(j);
             test_unsigned_context_codec(value, context_tag);
@@ -1996,6 +2054,299 @@ static void test_bacnet_array_encode(void)
     zassert_true(apdu_len == BACNET_STATUS_ABORT, NULL);
 }
 
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacdcode_tests, test_bacnet_enclosed_data_length)
+#else
+static void test_bacnet_enclosed_data_length(void)
+#endif
+{
+    uint8_t apdu[1024] = { 0 };
+    int apdu_len = 0, len = 0, test_len = 0;
+    unsigned bit_i;
+    uint8_t tag_number;
+
+    test_len = bacnet_enclosed_data_length(NULL, apdu_len);
+    zassert_equal(test_len, BACNET_STATUS_ERROR, NULL);
+    test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+    zassert_equal(test_len, BACNET_STATUS_ERROR, NULL);
+    /* nested sequence of open then close tags */
+    for (bit_i = 0; bit_i < 8; bit_i++) {
+        tag_number = BIT(bit_i);
+        len = encode_opening_tag(&apdu[apdu_len], tag_number);
+        apdu_len += len;
+    }
+    for (bit_i = 0; bit_i < 8; bit_i++) {
+        tag_number = BIT(7 - bit_i);
+        len = encode_closing_tag(&apdu[apdu_len], tag_number);
+        apdu_len += len;
+    }
+    test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+    /* enclosed is 1 open and 1 close tag less than the APDU length */
+    zassert_equal(
+        test_len, apdu_len - 2, "test_len=%d apdu_len=%d", test_len, apdu_len);
+    while (apdu_len) {
+        apdu_len--;
+        test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+        zassert_equal(test_len, BACNET_STATUS_ERROR, NULL);
+    }
+    /* nested same open then close tags */
+    tag_number = BIT(0);
+    for (bit_i = 0; bit_i < 8; bit_i++) {
+        len = encode_opening_tag(&apdu[apdu_len], tag_number);
+        apdu_len += len;
+    }
+    for (bit_i = 0; bit_i < 8; bit_i++) {
+        len = encode_closing_tag(&apdu[apdu_len], tag_number);
+        apdu_len += len;
+    }
+    test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+    zassert_equal(
+        test_len, apdu_len - 2, "test_len=%d apdu_len=%d", test_len, apdu_len);
+    while (apdu_len) {
+        apdu_len--;
+        test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+        zassert_equal(test_len, BACNET_STATUS_ERROR, NULL);
+    }
+
+    /* overflow regression: 256 nested same-tag openings must not wrap */
+    tag_number = BIT(0);
+    apdu_len = 0;
+    for (bit_i = 0; bit_i < 256; bit_i++) {
+        len = encode_opening_tag(&apdu[apdu_len], tag_number);
+        apdu_len += len;
+    }
+    for (bit_i = 0; bit_i < 256; bit_i++) {
+        len = encode_closing_tag(&apdu[apdu_len], tag_number);
+        apdu_len += len;
+    }
+    test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+    zassert_equal(
+        test_len, apdu_len - 2, "test_len=%d apdu_len=%d", test_len, apdu_len);
+
+    /* overflow regression: a tag whose extended length value approaches
+       INT_MAX must be rejected, not summed into the running lengths. The
+       guard bounds each addend, so the SUM is what overflows: len already
+       holds this tag's header size when the data length is added to it, and
+       apdu_len already holds the opening tag when len is added to it. */
+    apdu_len = 0;
+    apdu_len += encode_opening_tag(&apdu[apdu_len], 0);
+    apdu_len += encode_tag(&apdu[apdu_len], 2, false, INT_MAX);
+    apdu_len += encode_closing_tag(&apdu[apdu_len], 0);
+    test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+    zassert_equal(test_len, BACNET_STATUS_ERROR, "test_len=%d", test_len);
+    /* the same, context tagged */
+    apdu_len = 0;
+    apdu_len += encode_opening_tag(&apdu[apdu_len], 0);
+    apdu_len += encode_tag(&apdu[apdu_len], 1, true, INT_MAX);
+    apdu_len += encode_closing_tag(&apdu[apdu_len], 0);
+    test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+    zassert_equal(test_len, BACNET_STATUS_ERROR, "test_len=%d", test_len);
+    /* INT_MAX less the 6-octet tag header: the data length fits into len
+       exactly, and it is the enclosing apdu_len that would overflow */
+    apdu_len = 0;
+    apdu_len += encode_opening_tag(&apdu[apdu_len], 0);
+    apdu_len += encode_tag(&apdu[apdu_len], 2, false, INT_MAX - 6);
+    apdu_len += encode_closing_tag(&apdu[apdu_len], 0);
+    test_len = bacnet_enclosed_data_length(apdu, apdu_len);
+    zassert_equal(test_len, BACNET_STATUS_ERROR, "test_len=%d", test_len);
+}
+
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacdcode_tests, test_bacnet_constructed_value)
+#else
+static void test_bacnet_constructed_value(void)
+#endif
+{
+    uint8_t apdu[MAX_APDU + 2] = { 0 };
+    BACNET_CONSTRUCTED_VALUE_TYPE value = { 0 }, test_value = { 0 };
+    int apdu_len = 0, null_len = 0, test_len = 0;
+    uint8_t tag_number = 0;
+    bool status = false;
+
+    value.data_len = MAX_APDU;
+    null_len =
+        bacnet_constructed_value_context_encode(NULL, tag_number, &value);
+    apdu_len =
+        bacnet_constructed_value_context_encode(apdu, tag_number, &value);
+    zassert_equal(apdu_len, null_len, NULL);
+    test_len = bacnet_constructed_value_context_decode(
+        apdu, apdu_len, tag_number, &test_value);
+    zassert_equal(apdu_len, test_len, NULL);
+    zassert_equal(value.data_len, test_value.data_len, NULL);
+    status = bacnet_constructed_value_same(&value, &test_value);
+    zassert_true(status, NULL);
+    status = bacnet_constructed_value_copy(&value, &test_value);
+    zassert_true(status, NULL);
+    /* negative test for decoding an oversized constructed value */
+    test_len = bacnet_constructed_value_decode(
+        apdu, sizeof(apdu), sizeof(apdu), &test_value);
+    zassert_equal(test_len, BACNET_STATUS_ERROR, NULL);
+    /* negative testing for decoding an oversized constructed value */
+    while (--apdu_len) {
+        test_len = bacnet_constructed_value_context_decode(
+            apdu, apdu_len, tag_number, &test_value);
+        zassert_equal(
+            test_len, BACNET_STATUS_ERROR, "apdu_len=%d test_len=%d", apdu_len,
+            test_len);
+    }
+    /* negative test for encoding a chunk too big */
+    value.data_len = MAX_APDU + 1;
+    apdu_len =
+        bacnet_constructed_value_context_encode(apdu, tag_number, &value);
+    zassert_equal(apdu_len, 0, NULL);
+}
+
+static unsigned List_Write_Decode_Count;
+static unsigned List_Write_Decode_Fail_After;
+static int List_Write_Decode_Fail_Result;
+static unsigned List_Write_Add_Count;
+static unsigned List_Write_Add_Clear_Count;
+static BACNET_ERROR_CODE List_Write_Add_Result;
+
+static void list_write_test_reset(void)
+{
+    List_Write_Decode_Count = 0;
+    List_Write_Decode_Fail_After = UINT_MAX;
+    List_Write_Decode_Fail_Result = 0;
+    List_Write_Add_Count = 0;
+    List_Write_Add_Clear_Count = 0;
+    List_Write_Add_Result = ERROR_CODE_SUCCESS;
+}
+
+/* decodes application tagged unsigned integers, and can be told to
+   return a failure value after a number of successful decodes */
+static int list_write_test_decode(
+    uint32_t object_instance, uint8_t *apdu, size_t apdu_size)
+{
+    BACNET_UNSIGNED_INTEGER value = 0;
+
+    (void)object_instance;
+    if (List_Write_Decode_Count >= List_Write_Decode_Fail_After) {
+        List_Write_Decode_Count++;
+        return List_Write_Decode_Fail_Result;
+    }
+    List_Write_Decode_Count++;
+
+    return bacnet_unsigned_application_decode(apdu, apdu_size, &value);
+}
+
+static BACNET_ERROR_CODE list_write_test_add(
+    uint32_t object_instance, uint8_t *application_data, size_t data_len)
+{
+    (void)object_instance;
+    (void)application_data;
+    if (data_len == 0) {
+        List_Write_Add_Clear_Count++;
+        return ERROR_CODE_SUCCESS;
+    }
+    List_Write_Add_Count++;
+
+    return List_Write_Add_Result;
+}
+
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacdcode_tests, test_bacnet_list_write)
+#else
+static void test_bacnet_list_write(void)
+#endif
+{
+    uint8_t apdu[MAX_APDU] = { 0 };
+    int apdu_len = 0;
+    BACNET_ERROR_CODE error_code;
+
+    apdu_len += encode_application_unsigned(&apdu[apdu_len], 1);
+    apdu_len += encode_application_unsigned(&apdu[apdu_len], 2);
+    apdu_len += encode_application_unsigned(&apdu[apdu_len], 3);
+
+    /* valid list: every element is added after the list is emptied */
+    list_write_test_reset();
+    error_code = bacnet_list_write(
+        1, BACNET_ARRAY_ALL, list_write_test_decode, list_write_test_add, 3,
+        apdu, apdu_len);
+    zassert_equal(error_code, ERROR_CODE_SUCCESS, "error_code=%d", error_code);
+    zassert_equal(List_Write_Add_Count, 3, NULL);
+    zassert_equal(List_Write_Add_Clear_Count, 1, NULL);
+
+    /* more elements than the list can hold */
+    list_write_test_reset();
+    error_code = bacnet_list_write(
+        1, BACNET_ARRAY_ALL, list_write_test_decode, list_write_test_add, 2,
+        apdu, apdu_len);
+    zassert_equal(error_code, ERROR_CODE_NO_SPACE_TO_WRITE_PROPERTY, NULL);
+    zassert_equal(List_Write_Add_Count, 0, NULL);
+    zassert_equal(List_Write_Add_Clear_Count, 0, NULL);
+
+    /* a list write to a specific index is not permitted */
+    list_write_test_reset();
+    error_code = bacnet_list_write(
+        1, 1, list_write_test_decode, list_write_test_add, 3, apdu, apdu_len);
+    zassert_equal(error_code, ERROR_CODE_PROPERTY_IS_NOT_AN_ARRAY, NULL);
+
+    /* the add function error is returned and stops the write */
+    list_write_test_reset();
+    List_Write_Add_Result = ERROR_CODE_VALUE_OUT_OF_RANGE;
+    error_code = bacnet_list_write(
+        1, BACNET_ARRAY_ALL, list_write_test_decode, list_write_test_add, 3,
+        apdu, apdu_len);
+    zassert_equal(error_code, ERROR_CODE_VALUE_OUT_OF_RANGE, NULL);
+    zassert_equal(List_Write_Add_Count, 1, NULL);
+
+    /* a decoder that consumes zero bytes must fail instead of looping or
+       silently treating the remaining data as the end of the list */
+    list_write_test_reset();
+    List_Write_Decode_Fail_After = 0;
+    List_Write_Decode_Fail_Result = 0;
+    error_code = bacnet_list_write(
+        1, BACNET_ARRAY_ALL, list_write_test_decode, list_write_test_add, 3,
+        apdu, apdu_len);
+    zassert_equal(error_code, ERROR_CODE_INVALID_DATA_TYPE, NULL);
+    zassert_equal(List_Write_Decode_Count, 1, NULL);
+    zassert_equal(List_Write_Add_Count, 0, NULL);
+    zassert_equal(List_Write_Add_Clear_Count, 0, NULL);
+
+    /* a decode error in the verify pass stops after the failing element */
+    list_write_test_reset();
+    List_Write_Decode_Fail_After = 1;
+    List_Write_Decode_Fail_Result = BACNET_STATUS_ERROR;
+    error_code = bacnet_list_write(
+        1, BACNET_ARRAY_ALL, list_write_test_decode, list_write_test_add, 3,
+        apdu, apdu_len);
+    zassert_equal(error_code, ERROR_CODE_ABORT_OTHER, NULL);
+    zassert_equal(List_Write_Decode_Count, 2, NULL);
+    zassert_equal(List_Write_Add_Count, 0, NULL);
+
+    /* a decode error in the add pass stops instead of repeating forever */
+    list_write_test_reset();
+    List_Write_Decode_Fail_After = 4;
+    List_Write_Decode_Fail_Result = BACNET_STATUS_ERROR;
+    error_code = bacnet_list_write(
+        1, BACNET_ARRAY_ALL, list_write_test_decode, list_write_test_add, 3,
+        apdu, apdu_len);
+    zassert_equal(error_code, ERROR_CODE_ABORT_OTHER, NULL);
+    zassert_equal(List_Write_Decode_Count, 5, NULL);
+    zassert_equal(List_Write_Add_Count, 1, NULL);
+
+    /* a zero-byte decode in the add pass fails the same way */
+    list_write_test_reset();
+    List_Write_Decode_Fail_After = 4;
+    List_Write_Decode_Fail_Result = 0;
+    error_code = bacnet_list_write(
+        1, BACNET_ARRAY_ALL, list_write_test_decode, list_write_test_add, 3,
+        apdu, apdu_len);
+    zassert_equal(error_code, ERROR_CODE_INVALID_DATA_TYPE, NULL);
+    zassert_equal(List_Write_Decode_Count, 5, NULL);
+    zassert_equal(List_Write_Add_Count, 1, NULL);
+
+    /* an empty list empties the list without decoding */
+    list_write_test_reset();
+    error_code = bacnet_list_write(
+        1, BACNET_ARRAY_ALL, list_write_test_decode, list_write_test_add, 3,
+        apdu, 0);
+    zassert_equal(error_code, ERROR_CODE_SUCCESS, NULL);
+    zassert_equal(List_Write_Decode_Count, 0, NULL);
+    zassert_equal(List_Write_Add_Clear_Count, 1, NULL);
+}
+
 /**
  * @}
  */
@@ -2035,7 +2386,10 @@ void test_main(void)
         ztest_unit_test(testDateRangeContextDecodes),
         ztest_unit_test(testOctetStringContextDecodes),
         ztest_unit_test(testBACDCodeDouble),
-        ztest_unit_test(test_bacnet_array_encode));
+        ztest_unit_test(test_bacnet_enclosed_data_length),
+        ztest_unit_test(test_bacnet_constructed_value),
+        ztest_unit_test(test_bacnet_array_encode),
+        ztest_unit_test(test_bacnet_list_write));
 
     ztest_run_test_suite(bacdcode_tests);
 }

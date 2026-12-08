@@ -88,6 +88,57 @@ bool bacnet_address_same(const BACNET_ADDRESS *dest, const BACNET_ADDRESS *src)
 }
 
 /**
+ * @brief Compare two BACnetAddress strictly from encoding based
+ *  on network number.
+ *  BACnetAddress ::= SEQUENCE {
+ *      network-number Unsigned16,-- A value of 0 indicates the local network
+ *      mac-address OctetString -- A string of length 0 indicates a broadcast
+ *  }
+ * @param dest - BACnetAddress to be compared
+ * @param src -  BACnetAddress to be compared
+ * @return true if the same values
+ */
+bool bacnet_address_net_same(
+    const BACNET_ADDRESS *dest, const BACNET_ADDRESS *src)
+{
+    uint8_t i = 0; /* loop counter */
+
+    if (!dest || !src) {
+        return false;
+    }
+    if (dest->net != src->net) {
+        return false;
+    }
+    if (dest->net == 0) {
+        /* local address stored in MAC */
+        if (dest->mac_len != src->mac_len) {
+            return false;
+        }
+        for (i = 0; i < MAX_MAC_LEN; i++) {
+            if (i < dest->mac_len) {
+                if (dest->mac[i] != src->mac[i]) {
+                    return false;
+                }
+            }
+        }
+    } else {
+        /* remote address stored in ADR */
+        if (dest->len != src->len) {
+            return false;
+        }
+        for (i = 0; i < MAX_MAC_LEN; i++) {
+            if (i < dest->len) {
+                if (dest->adr[i] != src->adr[i]) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+/**
  * @brief Configure a #BACNET_ADDRESS from mac, dnet, and adr
  * @param dest - #BACNET_ADDRESS to be configured
  * @param mac - #BACNET_MAC_ADDRESS used in configuration
@@ -279,6 +330,7 @@ int bacnet_address_decode(
     }
     apdu_len += len;
     /* mac address as an octet-string */
+    octetstring_init(&mac_addr, NULL, 0);
     len = bacnet_octet_string_application_decode(
         &apdu[apdu_len], apdu_size - apdu_len, &mac_addr);
     if (len <= 0) {
@@ -377,6 +429,7 @@ int encode_bacnet_address(uint8_t *apdu, const BACNET_ADDRESS *destination)
     return apdu_len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /**
  * @brief Decode a BACnetAddress and returns the number of apdu bytes consumed.
  * @param apdu  Receive buffer
@@ -388,6 +441,7 @@ int decode_bacnet_address(const uint8_t *apdu, BACNET_ADDRESS *value)
 {
     return bacnet_address_decode(apdu, MAX_APDU, value);
 }
+#endif
 
 /**
  * @brief Encode a context encoded BACnetAddress
@@ -413,6 +467,7 @@ int encode_context_bacnet_address(
     return len;
 }
 
+#if defined(BACNET_STACK_DEPRECATED_DISABLE)
 /*
  * @brief Decodes a context tagged BACnetAddress value from APDU buffer
  * @param apdu - the APDU buffer
@@ -425,4 +480,336 @@ int decode_context_bacnet_address(
     const uint8_t *apdu, uint8_t tag_number, BACNET_ADDRESS *value)
 {
     return bacnet_address_context_decode(apdu, MAX_APDU, tag_number, value);
+}
+#endif
+
+/**
+ * @brief Encode a BACnetVMACEntry value
+ *
+ * BACnetVMACEntry ::= SEQUENCE {
+ *   virtual-mac-address[0]OctetString, -- maximum size 6 octets
+ *   native-mac-address[1]OctetString
+ *
+ * @param apdu - buffer of data to be encoded
+ * @param apdu_size - number of bytes in the buffer
+ * @param value - decoded value, if decoded (if not NULL)
+ *
+ * @return the number of apdu bytes consumed, or #BACNET_STATUS_ERROR (-1)
+ */
+int bacnet_vmac_entry_data_encode(uint8_t *apdu, const BACNET_VMAC_ENTRY *value)
+{
+    int apdu_len = 0, len;
+    BACNET_OCTET_STRING address = { 0 };
+
+    if (!value) {
+        return 0;
+    }
+    /* virtual-mac-address [0] OctetString */
+    octetstring_init(
+        &address, value->virtual_mac_address.adr,
+        value->virtual_mac_address.len);
+    len = encode_context_octet_string(apdu, 0, &address);
+    apdu_len += len;
+    if (apdu) {
+        apdu += len;
+    }
+    /* native-mac-address */
+    octetstring_init(
+        &address, value->native_mac_address, value->native_mac_address_len);
+    len = encode_context_octet_string(apdu, 1, &address);
+    apdu_len += len;
+
+    return apdu_len;
+}
+
+/**
+ * @brief Encode a BACnetVMACEntry value
+ * @param apdu - buffer of data to be encoded
+ * @param apdu_size - number of bytes in the buffer
+ * @param value - value to encode
+ *
+ * @return the number of apdu bytes encoded, or 0 if not encoded
+ */
+int bacnet_vmac_entry_encode(
+    uint8_t *apdu, uint32_t apdu_size, const BACNET_VMAC_ENTRY *value)
+{
+    size_t apdu_len = 0; /* total length of the apdu, return value */
+
+    apdu_len = bacnet_vmac_entry_data_encode(NULL, value);
+    if (apdu_len > apdu_size) {
+        apdu_len = 0;
+    } else {
+        apdu_len = bacnet_vmac_entry_data_encode(apdu, value);
+    }
+
+    return apdu_len;
+}
+
+/**
+ * @brief Decodes a BACnetVMACEntry value from a buffer
+ *  From clause 21. FORMAL DESCRIPTION OF APPLICATION PROTOCOL DATA UNITS
+ *
+ * BACnetVMACEntry ::= SEQUENCE {
+ *   virtual-mac-address [0] OctetString, -- maximum size 6 octets
+ *   native-mac-address [1] OctetString
+ *
+ * @param apdu - buffer of data to be decoded
+ * @param apdu_size - number of bytes in the buffer
+ * @param value - decoded value, if decoded (if not NULL)
+ *
+ * @return the number of apdu bytes consumed, or #BACNET_STATUS_ERROR (-1)
+ */
+int bacnet_vmac_entry_decode(
+    const uint8_t *apdu, uint32_t apdu_size, BACNET_VMAC_ENTRY *value)
+{
+    int len = 0;
+    int apdu_len = 0;
+    size_t i = 0;
+    BACNET_OCTET_STRING mac_addr = { 0 };
+
+    /* virtual-mac-address [0] OctetString */
+    len = bacnet_octet_string_context_decode(
+        &apdu[apdu_len], apdu_size - apdu_len, 0, &mac_addr);
+    if (len <= 0) {
+        return BACNET_STATUS_ERROR;
+    }
+    if (value) {
+        if (mac_addr.length > sizeof(value->virtual_mac_address.adr)) {
+            return BACNET_STATUS_ERROR;
+        }
+        /* bounds checking - passed! */
+        value->virtual_mac_address.len = mac_addr.length;
+        /* copy address */
+        for (i = 0; i < mac_addr.length; i++) {
+            value->virtual_mac_address.adr[i] = mac_addr.value[i];
+        }
+    }
+    apdu_len += len;
+    /* native-mac-address [1] OctetString */
+    len = bacnet_octet_string_context_decode(
+        &apdu[apdu_len], apdu_size - apdu_len, 1, &mac_addr);
+    if (len <= 0) {
+        return BACNET_STATUS_ERROR;
+    }
+    if (value) {
+        if (mac_addr.length > sizeof(value->native_mac_address)) {
+            return BACNET_STATUS_ERROR;
+        }
+        /* bounds checking - passed! */
+        value->native_mac_address_len = mac_addr.length;
+        /* copy address */
+        for (i = 0; i < mac_addr.length; i++) {
+            value->native_mac_address[i] = mac_addr.value[i];
+        }
+    }
+    apdu_len += len;
+
+    return apdu_len;
+}
+
+/** Set a BACnet VMAC Address from a Device ID
+ *
+ * @param addr - BACnet address that be set
+ * @param device_id - 22-bit device ID
+ *
+ * @return true if the address is set
+ */
+bool bacnet_vmac_address_set(BACNET_ADDRESS *addr, uint32_t device_id)
+{
+    bool status = false;
+    size_t i;
+
+    if (addr) {
+        encode_unsigned24(&addr->mac[0], device_id);
+        addr->mac_len = 3;
+        addr->net = 0;
+        addr->len = 0;
+        for (i = 0; i < MAX_MAC_LEN; i++) {
+            addr->adr[i] = 0;
+        }
+        status = true;
+    }
+
+    return status;
+}
+
+/**
+ * @brief Encode the BACnetAddressBinding entry
+ * @param apdu  Pointer to the APDU, or NULL for length calculation.
+ * @param device_id  Device ID to encode.
+ * @param address  Pointer to the BACnet address to encode.
+ * @return Count of encoded bytes.
+ */
+int bacnet_address_binding_entry_encode(
+    uint8_t *apdu, uint32_t device_id, const BACNET_ADDRESS *address)
+{
+    int len = 0, apdu_len = 0;
+
+    if (!address) {
+        return 0;
+    }
+    len = encode_application_object_id(apdu, OBJECT_DEVICE, device_id);
+    apdu_len += len;
+    if (apdu) {
+        apdu += len;
+    }
+    len = encode_bacnet_address(apdu, address);
+    apdu_len += len;
+
+    return apdu_len;
+}
+
+/**
+ * @brief Encode a given BACnetAddressBinding
+ * @details
+ *  BACnetAddressBinding ::= SEQUENCE {
+ *      device-identifier   BACnetObjectIdentifier,
+ *      device-address      BACnetAddress
+ * @param  apdu - APDU buffer for storing the encoded data, or NULL for length
+ * @param  value - BACnetAddressBinding value
+ * @return  number of bytes in the APDU
+ */
+int bacnet_address_binding_type_encode(
+    uint8_t *apdu, const BACNET_ADDRESS_BINDING *value)
+{
+    if (!value) {
+        return 0;
+    }
+    return bacnet_address_binding_entry_encode(
+        apdu, value->device_identifier, &value->device_address);
+}
+
+/**
+ * @brief Encode a given BACnetAddressBinding
+ * @details
+ *  BACnetAddressBinding ::= SEQUENCE {
+ *      device-identifier   BACnetObjectIdentifier,
+ *      device-address      BACnetAddress
+ * @param  apdu - APDU buffer for storing the encoded data, or NULL for length
+ * @param apdu_size - size of the APDU buffer
+ * @param  value - BACnetAddressBinding value
+ * @return  number of bytes in the APDU, or 0 if unable to fit.
+ */
+int bacnet_address_binding_encode(
+    uint8_t *apdu, size_t apdu_size, const BACNET_ADDRESS_BINDING *value)
+{
+    size_t apdu_len = 0; /* total length of the apdu, return value */
+
+    apdu_len = bacnet_address_binding_type_encode(NULL, value);
+    if (apdu_len > apdu_size) {
+        apdu_len = 0;
+    } else {
+        apdu_len = bacnet_address_binding_type_encode(apdu, value);
+    }
+
+    return apdu_len;
+}
+
+/**
+ * @brief Decode a given BACnetAddressBinding
+ * @details
+ *  BACnetAddressBinding ::= SEQUENCE {
+ *      device-identifier   BACnetObjectIdentifier,
+ *      device-address      BACnetAddress
+ * @param  apdu - APDU buffer for decoding
+ * @param  apdu_size - Count of valid bytes in the buffer
+ * @param  value - BACnetAddressBinding value to store the decoded data
+ * @return  number of bytes decoded or BACNET_STATUS_ERROR on error
+ */
+int bacnet_address_binding_decode(
+    const uint8_t *apdu, size_t apdu_size, BACNET_ADDRESS_BINDING *value)
+{
+    int apdu_len = 0, len = 0;
+    BACNET_OBJECT_TYPE object_type;
+    uint32_t object_instance;
+    BACNET_ADDRESS *address = NULL;
+
+    if (!apdu) {
+        return BACNET_STATUS_ERROR;
+    }
+    len = bacnet_object_id_application_decode(
+        &apdu[apdu_len], apdu_size - apdu_len, &object_type, &object_instance);
+    if (len > 0) {
+        apdu_len += len;
+        if (object_type != OBJECT_DEVICE) {
+            return BACNET_STATUS_ERROR;
+        }
+        if (value) {
+            value->device_identifier = object_instance;
+        }
+    } else {
+        return BACNET_STATUS_ERROR;
+    }
+    if (value) {
+        address = &value->device_address;
+    }
+    len = bacnet_address_decode(&apdu[apdu_len], apdu_size - apdu_len, address);
+    if (len > 0) {
+        apdu_len += len;
+    } else {
+        return BACNET_STATUS_ERROR;
+    }
+
+    return apdu_len;
+}
+
+/**
+ * @brief Compare two BACnetAddressBinding values
+ * @param value1 [in] The first BACnetAddressBinding value
+ * @param value2 [in] The second BACnetAddressBinding value
+ * @return True if the values are the same, else False
+ */
+bool bacnet_address_binding_same(
+    const BACNET_ADDRESS_BINDING *value1, const BACNET_ADDRESS_BINDING *value2)
+{
+    if (!value1) {
+        return false;
+    }
+    if (!value2) {
+        return false;
+    }
+    if (value1->device_identifier != value2->device_identifier) {
+        return false;
+    }
+    return bacnet_address_same(
+        &value1->device_address, &value2->device_address);
+}
+
+/**
+ * @brief Copy a BACnetAddressBinding to another
+ * @param value1 [in] The first BACnetAddressBinding value
+ * @param value2 [in] The second BACnetAddressBinding value
+ * @return true if the value was copied, else false
+ */
+bool bacnet_address_binding_copy(
+    BACNET_ADDRESS_BINDING *dest, const BACNET_ADDRESS_BINDING *src)
+{
+    if (!(dest && src)) {
+        return false;
+    }
+    dest->device_identifier = src->device_identifier;
+    bacnet_address_copy(&dest->device_address, &src->device_address);
+
+    return true;
+}
+
+/**
+ * @brief Initialize a BACnetAddressBinding from device-id and address
+ * @param dest [out] The BACnetAddressBinding value
+ * @param device_identifier [in] The device-identifier value
+ * @param address [in] #BACNET_ADDRESS value
+ * @return true if the values were copied, else false
+ */
+bool bacnet_address_binding_init(
+    BACNET_ADDRESS_BINDING *dest,
+    uint32_t device_id,
+    const BACNET_ADDRESS *address)
+{
+    if (!dest) {
+        return false;
+    }
+    dest->device_identifier = device_id;
+    bacnet_address_copy(&dest->device_address, address);
+
+    return true;
 }

@@ -40,6 +40,12 @@
  *      the property shall not be changed, and the write shall
  *      be considered successful.
  *
+ * @note There was an interpretation request in April 2025 that clarifies
+ *  that the NULL bypass is only for present-value property of objects that
+ *  optionally support a priority array but don't implement it.
+ *  See 135-2024-19.2.1.1 Commandable Properties for the list of commandable
+ *  properties of specific objects.
+ *
  * @param wp_data [in] The WriteProperty data structure
  * @return true if the write shall be considered successful
  */
@@ -57,50 +63,9 @@ handler_write_property_relinquish_bypass(BACNET_WRITE_PROPERTY_DATA *wp_data)
 }
 
 #if BACNET_PROTOCOL_REVISION >= 21
-/**
- * @brief Handler for a WriteProperty Service request when the
- *  property is a NULL type and the property is not commandable
- *
- *      15.9.2 WriteProperty Service Procedure
- *
- *      If an attempt is made to relinquish a property that is
- *      not commandable and for which Null is not a supported
- *      datatype, if no other error conditions exist,
- *      the property shall not be changed, and the write shall
- *      be considered successful.
- *
- * @param wp_data [in] The WriteProperty data structure
- * @return true if the write shall be considered successful
- */
 bool handler_write_property_special_null(BACNET_WRITE_PROPERTY_DATA *wp_data)
 {
-    bool status = false;
-    int len = 0;
-
-    len = bacnet_null_application_decode(
-        wp_data->application_data, wp_data->application_data_len);
-    if ((len > 0) && (len == wp_data->application_data_len)) {
-        /* single NULL */
-        /* check to see if this object property is commandable.
-           Does the property list contain a priority-array? */
-        if (Device_Objects_Property_List_Member(
-                wp_data->object_type, wp_data->object_instance,
-                PROP_PRIORITY_ARRAY)) {
-            if (wp_data->object_property != PROP_PRESENT_VALUE) {
-                /* this property is not commandable,
-                   so it "shall not be changed, and
-                   the write shall be considered successful." */
-                status = true;
-            }
-        } else {
-            /* this object is not commandable, so any property
-               written with a NULL "shall not be changed, and
-               the write shall be considered successful." */
-            status = true;
-        }
-    }
-
-    return status;
+    return handler_write_property_relinquish_bypass(wp_data);
 }
 #endif
 
@@ -128,16 +93,13 @@ void handler_write_property(
     BACNET_ADDRESS *src,
     BACNET_CONFIRMED_SERVICE_DATA *service_data)
 {
-    BACNET_WRITE_PROPERTY_DATA wp_data;
+    BACNET_WRITE_PROPERTY_DATA wp_data = { 0 };
     int len = 0;
-    bool bcontinue = true;
     bool success = false;
     int pdu_len = 0;
     BACNET_NPDU_DATA npdu_data;
     int bytes_sent = 0;
     BACNET_ADDRESS my_address;
-    bool valid_id = false;
-    bool object_invalid = false;
 
     /* encode the NPDU portion of the packet */
     datalink_get_my_address(&my_address);
@@ -146,74 +108,77 @@ void handler_write_property(
         &Handler_Transmit_Buffer[0], src, &my_address, &npdu_data);
     debug_print("WP: Received Request!\n");
     if (service_len == 0) {
-        len = reject_encode_apdu(
-            &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
-            REJECT_REASON_MISSING_REQUIRED_PARAMETER);
+        wp_data.error_code = ERROR_CODE_REJECT_MISSING_REQUIRED_PARAMETER;
+        len = BACNET_STATUS_REJECT;
         debug_print("WP: Missing Required Parameter. Sending Reject!\n");
-        bcontinue = false;
     } else if (service_data->segmented_message) {
-        len = abort_encode_apdu(
-            &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
-            ABORT_REASON_SEGMENTATION_NOT_SUPPORTED, true);
+        wp_data.error_code = ERROR_CODE_ABORT_SEGMENTATION_NOT_SUPPORTED;
+        len = BACNET_STATUS_ABORT;
         debug_print("WP: Segmented message.  Sending Abort!\n");
-        bcontinue = false;
-    }
-    if (bcontinue) {
+    } else {
         /* decode the service request only */
+        wp_data.error_class = ERROR_CLASS_PROPERTY;
+        wp_data.error_code = ERROR_CODE_SUCCESS;
         len = wp_decode_service_request(service_request, service_len, &wp_data);
-        if (len > 0) {
-            debug_fprintf(
-                stderr,
-                "WP: type=%lu instance=%lu property=%lu priority=%lu "
-                "index=%ld\n",
-                (unsigned long)wp_data.object_type,
-                (unsigned long)wp_data.object_instance,
-                (unsigned long)wp_data.object_property,
-                (unsigned long)wp_data.priority, (long)wp_data.array_index);
-        } else {
-            debug_print("WP: Unable to decode Request!\n");
+    }
+    if (len > 0) {
+        debug_fprintf(
+            stderr,
+            "WP: type=%lu instance=%lu property=%lu priority=%lu "
+            "index=%ld\n",
+            (unsigned long)wp_data.object_type,
+            (unsigned long)wp_data.object_instance,
+            (unsigned long)wp_data.object_property,
+            (unsigned long)wp_data.priority, (long)wp_data.array_index);
+    } else {
+        debug_print("WP: Unable to decode Request!\n");
+    }
+    if (len > 0) {
+        if (!Device_Valid_Object_Id(
+                wp_data.object_type, wp_data.object_instance)) {
+            wp_data.error_class = ERROR_CLASS_OBJECT;
+            wp_data.error_code = ERROR_CODE_UNKNOWN_OBJECT;
+            len = BACNET_STATUS_ERROR;
         }
-        /* bad decoding or something we didn't understand - send an abort */
-        if (len <= 0) {
+    }
+    if (len > 0) {
+        success = handler_write_property_relinquish_bypass(&wp_data);
+        if (success) {
+            /* this object property is not commandable,
+                and therefore, not able to be relinquished,
+                so it "shall not be changed, and
+                the write shall be considered successful." */
+        } else {
+            if (write_property_bacnet_array_valid(&wp_data)) {
+                success = Device_Write_Property(&wp_data);
+            }
+        }
+        if (success) {
+            len = encode_simple_ack(
+                &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
+                SERVICE_CONFIRMED_WRITE_PROPERTY);
+            debug_print("WP: Sending Simple Ack!\n");
+        } else {
+            len = BACNET_STATUS_ERROR;
+        }
+    }
+    if (len < 0) {
+        if (abort_valid_error_code(wp_data.error_code)) {
             len = abort_encode_apdu(
                 &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
-                ABORT_REASON_OTHER, true);
-            debug_print("WP: Bad Encoding. Sending Abort!\n");
-            bcontinue = false;
-        }
-        if (bcontinue) {
-#if BACNET_PROTOCOL_REVISION >= 21
-
-            valid_id = Device_Valid_Object_Id(
-                wp_data.object_type, wp_data.object_instance);
-
-            if (!valid_id) {
-                object_invalid = true;
-            }
-
-            success = handler_write_property_relinquish_bypass(&wp_data);
-#endif
-            if (!success) {
-                if (write_property_bacnet_array_valid(&wp_data)) {
-                    success = Device_Write_Property(&wp_data);
-                }
-            }
-            if (success && !object_invalid) {
-                len = encode_simple_ack(
-                    &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
-                    SERVICE_CONFIRMED_WRITE_PROPERTY);
-                debug_print("WP: Sending Simple Ack!\n");
-            } else {
-                if (object_invalid) {
-                    wp_data.error_class = ERROR_CLASS_OBJECT;
-                    wp_data.error_code = ERROR_CODE_UNKNOWN_OBJECT;
-                }
-                len = bacerror_encode_apdu(
-                    &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
-                    SERVICE_CONFIRMED_WRITE_PROPERTY, wp_data.error_class,
-                    wp_data.error_code);
-                debug_print("WP: Sending Error!\n");
-            }
+                abort_convert_error_code(wp_data.error_code), true);
+            debug_print("WP: Sending Abort!\n");
+        } else if (reject_valid_error_code(wp_data.error_code)) {
+            len = reject_encode_apdu(
+                &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
+                reject_convert_error_code(wp_data.error_code));
+            debug_print("WP: Sending Reject!\n");
+        } else {
+            len = bacerror_encode_apdu(
+                &Handler_Transmit_Buffer[pdu_len], service_data->invoke_id,
+                SERVICE_CONFIRMED_WRITE_PROPERTY, wp_data.error_class,
+                wp_data.error_code);
+            debug_print("WP: Sending Error!\n");
         }
     }
     /* Send PDU */

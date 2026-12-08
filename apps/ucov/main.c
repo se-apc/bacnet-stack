@@ -20,10 +20,11 @@
 #include "bacnet/npdu.h"
 #include "bacnet/apdu.h"
 #include "bacnet/whois.h"
-/* some demo stuff needed */
+/* basic modules */
 #include "bacnet/basic/binding/address.h"
 #include "bacnet/basic/object/device.h"
 #include "bacnet/basic/sys/filename.h"
+#include "bacnet/version.h"
 #include "bacnet/basic/services.h"
 #include "bacnet/basic/tsm/tsm.h"
 #include "bacnet/datalink/datalink.h"
@@ -90,6 +91,9 @@ static void print_usage(const char *filename)
         "in bacenum.h.  It is the data type of the value that you are\n"
         "monitoring.  For example, if you were monitoring a REAL value,\n"
         "you would use a tag of 4.\n");
+    printf("Complex data use the property argument and a tag number -1 to\n"
+           "lookup the appropriate internal application tag for the value.\n"
+           "The complex data value argument varies in its construction.\n");
     printf("\n");
     printf(
         "value:\n"
@@ -122,13 +126,25 @@ static void print_usage(const char *filename)
 
 int main(int argc, char *argv[])
 {
+    const char *filename;
     char *value_string;
     bool status = false;
     BACNET_COV_DATA cov_data;
     BACNET_PROPERTY_VALUE value_list;
-    uint8_t tag;
+    long tag;
     unsigned object_type = 0;
     unsigned object_property = 0;
+
+    filename = filename_remove_path(argv[0]);
+    if ((argc > 1) && (strcmp(argv[1], "--version") == 0)) {
+        printf("%s %s\n", filename, BACNET_VERSION_TEXT);
+        printf("Copyright (C) 2006 by Steve Karg.\n"
+               "This is free software; see the source for copying "
+               "conditions.\n"
+               "There is NO warranty; not even for MERCHANTABILITY or\n"
+               "FITNESS FOR A PARTICULAR PURPOSE.\n");
+        return 0;
+    }
 
     if (argc < 7) {
         print_usage(filename_remove_path(argv[0]));
@@ -190,9 +206,13 @@ int main(int argc, char *argv[])
             cov_data.listOfValues->propertyIdentifier, MAX_BACNET_PROPERTY_ID);
         return 1;
     }
-    if (tag >= MAX_BACNET_APPLICATION_TAG) {
+    if (tag < 0) {
+        tag = bacapp_known_property_tag(
+            cov_data.monitoredObjectIdentifier.type,
+            cov_data.listOfValues->propertyIdentifier);
+    } else if (tag >= MAX_BACNET_APPLICATION_TAG) {
         fprintf(
-            stderr, "tag=%u - it must be less than %u\n", tag,
+            stderr, "tag=%ld - it must be less than %u\n", tag,
             MAX_BACNET_APPLICATION_TAG);
         return 1;
     }
