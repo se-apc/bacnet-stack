@@ -286,7 +286,7 @@ void bacnet_basic_task(void)
         }
 #endif
     }
-    while (!handler_cov_fsm()) {
+    while (!handler_cov_fsm(false)) {
         /* waiting for COV processing to be IDLE */
     }
     /* object specific cyclic tasks */
